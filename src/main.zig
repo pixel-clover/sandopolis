@@ -2756,6 +2756,12 @@ fn renderFrontendOverlay(
     }
 }
 
+fn windowTitle(comptime tagged_release: bool) [:0]const u8 {
+    const title = "Sandopolis Emulator (" ++ build_options.version;
+    if (tagged_release) return title ++ ")";
+    return title ++ "; " ++ build_options.git_branch ++ "@" ++ build_options.git_hash ++ ")";
+}
+
 pub fn main(init: std.process.Init) !void {
     platform.init(init);
     var gpa_state = std.heap.DebugAllocator(.{}).init;
@@ -2784,7 +2790,7 @@ pub fn main(init: std.process.Init) !void {
     defer zsdl3.quit();
 
     const window = try zsdl3.Window.create(
-        "Sandopolis Emulator (" ++ build_options.version ++ "; " ++ build_options.git_branch ++ "@" ++ build_options.git_hash ++ ")",
+        windowTitle(build_options.tagged_release),
         800,
         600,
         .{ .resizable = true },
@@ -5684,6 +5690,14 @@ test "cli parser accepts version flag without starting the emulator" {
     defer result.deinit();
     try std.testing.expect(result.config.show_version);
     try std.testing.expect(!result.config.should_run);
+}
+
+test "desktop window title omits Git metadata for tagged releases" {
+    try std.testing.expectEqualStrings("Sandopolis Emulator (" ++ build_options.version ++ ")", windowTitle(true));
+    try std.testing.expectEqualStrings(
+        "Sandopolis Emulator (" ++ build_options.version ++ "; " ++ build_options.git_branch ++ "@" ++ build_options.git_hash ++ ")",
+        windowTitle(false),
+    );
 }
 
 test "cli version summary includes git branch and hash" {
