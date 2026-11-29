@@ -204,6 +204,7 @@ pub fn build(b: *std.Build) void {
 
     const build_options = b.addOptions();
     build_options.addOption([]const u8, "version", version);
+    build_options.addOption(bool, "tagged_release", b.option(bool, "tagged-release", "Use a version-only desktop title for a tagged release") orelse false);
 
     // Allow CI to provide authoritative metadata explicitly. Fall back to
     // local command discovery for developer builds.
