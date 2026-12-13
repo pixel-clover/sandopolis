@@ -888,7 +888,7 @@
             border-top: 3px solid var(--text-heading);
             border-radius: var(--radius-lg);
             padding: 20px 28px;
-            max-width: 540px;
+            max-width: 600px;
             width: 90%;
             max-height: 80vh;
             overflow-y: auto;
@@ -900,7 +900,9 @@
             color: var(--text-accent);
             font-size: 1rem;
             letter-spacing: 0.15em;
-            margin-bottom: 12px;
+            padding-bottom: 10px;
+            margin-bottom: 14px;
+            border-bottom: 1px solid var(--border);
             text-align: center;
             font-family: var(--font-ui);
             font-weight: 500;
@@ -909,25 +911,55 @@
         .help-panel h4 {
             color: var(--text-heading);
             font-size: 0.75rem;
-            margin: 10px 0 5px;
+            letter-spacing: 0.08em;
+            margin: 12px 0 6px;
             font-family: var(--font-ui);
             font-weight: 500;
         }
 
+        .help-columns h4:first-child {
+            margin-top: 0;
+        }
+
         .help-columns {
             display: grid;
-            grid-template-columns: 1fr 1fr;
-            gap: 6px 24px;
+            grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+            gap: 14px 24px;
+            align-items: start;
         }
 
         .help-row {
+            display: flex;
+            flex-wrap: wrap;
+            align-items: center;
+            gap: 4px 10px;
             font-size: 0.72rem;
+            line-height: 1.45;
             color: var(--text-muted);
-            margin-bottom: 2px;
+            margin-bottom: 5px;
             font-family: var(--font-ui);
         }
 
-        .help-row .key {
+        .help-item {
+            display: inline-flex;
+            align-items: center;
+            gap: 4px;
+            white-space: nowrap;
+        }
+
+        .help-hotkeys {
+            display: grid;
+            grid-template-columns: repeat(2, minmax(0, 1fr));
+            gap: 5px 10px;
+            margin-bottom: 6px;
+        }
+
+        .help-hotkeys .help-item {
+            font-size: 0.7rem;
+            color: var(--text-muted);
+        }
+
+        .help-panel .key {
             display: inline-block;
             background: var(--bg);
             border: 1px solid var(--border);
@@ -941,13 +973,16 @@
             transition: border-color var(--transition-fast);
         }
 
-        .help-row .key:hover {
+        .help-panel .key:hover {
             border-color: var(--text-accent);
         }
 
         .help-footer {
-            margin: 12px 0 0;
+            margin: 14px 0 0;
+            padding-top: 12px;
+            border-top: 1px solid var(--border);
             font-size: 0.68rem;
+            line-height: 1.5;
             color: var(--text-muted);
             text-align: center;
             font-family: var(--font-ui);
@@ -1439,36 +1474,65 @@
         <div class="help-columns">
             <div>
                 <h4>KEYBOARD</h4>
-                <div class="help-row">[Arrows] D-Pad &nbsp;[Enter] Start</div>
-                <div class="help-row">[Q] X &nbsp;[W] Y &nbsp;[E] Z</div>
-                <div class="help-row">[A] A &nbsp;[S] B &nbsp;[D] C &nbsp;[V] Mode</div>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">Arrows</kbd> D-Pad</span>
+                    <span class="help-item"><kbd class="key">Enter</kbd> Start</span>
+                </div>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">Q</kbd> X</span>
+                    <span class="help-item"><kbd class="key">W</kbd> Y</span>
+                    <span class="help-item"><kbd class="key">E</kbd> Z</span>
+                </div>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">A</kbd> A</span>
+                    <span class="help-item"><kbd class="key">S</kbd> B</span>
+                    <span class="help-item"><kbd class="key">D</kbd> C</span>
+                    <span class="help-item"><kbd class="key">V</kbd> Mode</span>
+                </div>
                 <h4>HOTKEYS</h4>
-                <div class="help-row">[F1] Help &nbsp;[F2] Perf &nbsp;[F3] Settings</div>
-                <div class="help-row">[F5] Quick Save &nbsp;[F6] Quick Load</div>
-                <div class="help-row">[F7] Slot Save &nbsp;[F8] Slot Load &nbsp;[F9] Next Slot</div>
-                <div class="help-row">[F11] Fullscreen &nbsp;[Esc] Pause &nbsp;[M] Mute</div>
+                <div class="help-hotkeys">
+                    <span class="help-item"><kbd class="key">F1</kbd> Help</span>
+                    <span class="help-item"><kbd class="key">F2</kbd> Perf</span>
+                    <span class="help-item"><kbd class="key">F3</kbd> Settings</span>
+                    <span class="help-item"><kbd class="key">F11</kbd> Fullscreen</span>
+                    <span class="help-item"><kbd class="key">F5</kbd> Quick Save</span>
+                    <span class="help-item"><kbd class="key">F6</kbd> Quick Load</span>
+                    <span class="help-item"><kbd class="key">F7</kbd> Slot Save</span>
+                    <span class="help-item"><kbd class="key">F8</kbd> Slot Load</span>
+                    <span class="help-item"><kbd class="key">F9</kbd> Next Slot</span>
+                    <span class="help-item"><kbd class="key">Esc</kbd> Pause</span>
+                    <span class="help-item"><kbd class="key">M</kbd> Mute</span>
+                </div>
+            </div>
+            <div>
+                <h4>GAMEPAD</h4>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">X</kbd> <img alt="A" class="genesis-btn" src="img/a.png"></span>
+                    <span class="help-item"><kbd class="key">A</kbd> <img alt="B" class="genesis-btn" src="img/b.png"></span>
+                    <span class="help-item"><kbd class="key">B</kbd> <img alt="C" class="genesis-btn" src="img/c.png"></span>
+                </div>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">LB</kbd> <img alt="X" class="genesis-btn" src="img/x.png"></span>
+                    <span class="help-item"><kbd class="key">Y</kbd> <img alt="Y" class="genesis-btn" src="img/y.png"></span>
+                    <span class="help-item"><kbd class="key">RB</kbd> <img alt="Z" class="genesis-btn" src="img/z.png"></span>
+                </div>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">Start</kbd> <img alt="Start" class="genesis-btn" src="img/start.png"></span>
+                    <span class="help-item"><kbd class="key">Back</kbd> Mode</span>
+                </div>
+                <div class="help-row">
+                    <span class="help-item"><kbd class="key">D-Pad</kbd> Movement</span>
+                </div>
                 <h4>SEGA CD</h4>
                 <div class="help-row">Upload BIOS files in Settings; they stay in this browser.</div>
                 <div class="help-row">Select a standalone .chd, an .iso, or a .cue and its .bin together.</div>
                 <h4>SEGA 32X</h4>
                 <div class="help-row">Upload all three 32X BIOS files (G, M, S) in Settings to run .32x ROMs.</div>
             </div>
-            <div>
-                <h4>GAMEPAD</h4>
-                <div class="help-row">(X) <img alt="A" class="genesis-btn" src="img/a.png"> &nbsp;(A) <img
-                    alt="B" class="genesis-btn" src="img/b.png"> &nbsp;(B) <img alt="C" class="genesis-btn"
-                                                                                src="img/c.png"></div>
-                <div class="help-row">(LB) <img alt="X" class="genesis-btn" src="img/x.png"> &nbsp;(RB) <img
-                    alt="Z" class="genesis-btn" src="img/z.png"> &nbsp;(Y) <img alt="Y" class="genesis-btn"
-                                                                                src="img/y.png"></div>
-                <div class="help-row">(Start) <img alt="Start" class="genesis-btn" src="img/start.png"> &nbsp;(Back) Mode &nbsp;(D-Pad)
-                    Movement
-                </div>
-            </div>
         </div>
         <p class="help-footer">Found a bug or have a feature request? <a
             href="https://github.com/pixel-clover/sandopolis/issues">Please open an issue for it</a>. For everything
-            else, use <a href="https://github.com/pixel-clover/sandopolis/discussions">project's Discussions forum</a>.
+            else, use the <a href="https://github.com/pixel-clover/sandopolis/discussions">project's Discussions forum</a>.
         </p>
         <button id="help-close">CLOSE</button>
     </div>
