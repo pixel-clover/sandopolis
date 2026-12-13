@@ -3,7 +3,7 @@
 <head>
     <meta charset="utf-8">
     <meta content="width=device-width, initial-scale=1" name="viewport">
-    <title>Sandopolis - Sega Genesis / Sega CD / Sega 32X / Master System / Game Gear / SG-1000 Emulator</title>
+    <title>Sandopolis - Sega Genesis / CD / 32X / Master System / Game Gear / SG-1000 Emulator</title>
     <style>
         * {
             margin: 0;
@@ -56,7 +56,6 @@
             --bg-panel: #171A1C;
             --bg-input: #131618;
             --bg-btn-hover: #212629;
-            --bg-glow: #78CDD0;
             --border: #2C3236;
             --border-accent: #78CDD0;
             --text: #EBE6DC;
@@ -67,10 +66,6 @@
             --text-link: #78CDD0;
             --text-heading: #78CDD0;
             --era-bg: #CAB356;
-            --tone-cool: #78CDD0;
-            --tone-warm: #CAB356;
-            --tone-earth: #BB7125;
-            --tone-muted: #9C978B;
             --toast-bg: #171A1C;
             --toast-border: #CAB356;
             --toast-text: #CAB356;
@@ -92,7 +87,6 @@
             --bg-panel: #FCFAF4;
             --bg-input: #F2EAD8;
             --bg-btn-hover: #EBD3A2;
-            --bg-glow: #EBD3A2;
             --border: #CFC0A0;
             --border-accent: #064F6E;
             --text: #1D2224;
@@ -103,10 +97,6 @@
             --text-link: #064F6E;
             --text-heading: #064F6E;
             --era-bg: #EBD3A2;
-            --tone-cool: #064F6E;
-            --tone-warm: #AE5224;
-            --tone-earth: #635A3A;
-            --tone-muted: #635A3A;
             --toast-bg: #FCFAF4;
             --toast-border: #AE5224;
             --toast-text: #AE5224;
@@ -123,9 +113,7 @@
         }
 
         body {
-            background:
-                radial-gradient(circle at top, color-mix(in srgb, var(--bg-glow) 18%, transparent), transparent 36rem),
-                var(--bg);
+            background: var(--bg);
             color: var(--text);
             font-family: var(--font-ui);
             font-weight: 400;
@@ -423,7 +411,7 @@
 
         .action-row + .action-row {
             padding-top: 6px;
-            border-top: 1px solid color-mix(in srgb, var(--border) 65%, transparent);
+            border-top: 1px solid var(--border);
             justify-content: flex-start;
         }
 
@@ -436,35 +424,14 @@
             align-items: center;
             gap: 4px;
             background: var(--group-bg);
-            border: 1px solid color-mix(in srgb, var(--group-accent) 30%, var(--border));
+            border: 1px solid var(--border);
             border-radius: var(--radius-sm);
             padding: 5px 6px;
             transition: background var(--transition-normal);
         }
 
-        .btn-group.tone-audio {
-            --group-accent: var(--tone-cool);
-        }
-
-        .btn-group.tone-save {
-            --group-accent: var(--tone-warm);
-        }
-
-        .btn-group.tone-view {
-            --group-accent: var(--tone-cool);
-        }
-
-        .btn-group.tone-system {
-            --group-accent: var(--tone-earth);
-        }
-
-        .btn-group.tone-info {
-            --group-accent: var(--tone-muted);
-            opacity: 0.92;
-        }
-
         .btn-group-label {
-            color: color-mix(in srgb, var(--group-accent) 88%, var(--text-muted));
+            color: var(--text-muted);
             font-size: 0.58rem;
             padding: 0 5px;
             text-transform: uppercase;
@@ -475,9 +442,9 @@
         }
 
         .action-bar button, .action-bar select {
-            background: color-mix(in srgb, var(--group-accent) 4%, var(--bg-input));
+            background: var(--bg-input);
             color: var(--text);
-            border: 1px solid color-mix(in srgb, var(--group-accent) 20%, var(--border));
+            border: 1px solid var(--border);
             border-radius: var(--radius-sm);
             height: 26px;
             display: inline-flex;
@@ -493,9 +460,12 @@
             transition: all var(--transition-fast);
         }
 
+        .action-bar button:hover, .action-bar select:hover {
+            background: var(--bg-btn-hover);
+            border-color: var(--border-accent);
+        }
+
         .action-bar button:hover {
-            background: color-mix(in srgb, var(--group-accent) 12%, var(--bg-btn-hover));
-            border-color: color-mix(in srgb, var(--group-accent) 55%, var(--border));
             transform: translateY(-1px);
         }
 
@@ -504,30 +474,12 @@
         }
 
         .action-bar button.active {
-            color: var(--group-accent);
-            border-color: var(--group-accent);
-            box-shadow: 0 0 0 1px color-mix(in srgb, var(--group-accent) 20%, transparent) inset;
-        }
-
-        .btn-group.tone-info button,
-        .btn-group.tone-info select {
-            background: color-mix(in srgb, var(--group-accent) 2%, var(--bg-input));
-            border-color: color-mix(in srgb, var(--group-accent) 14%, var(--border));
-        }
-
-        .btn-group.tone-info button:hover,
-        .btn-group.tone-info select:hover {
-            background: color-mix(in srgb, var(--group-accent) 8%, var(--bg-btn-hover));
-            border-color: color-mix(in srgb, var(--group-accent) 42%, var(--border));
-        }
-
-        .btn-group.tone-system button {
-            color: color-mix(in srgb, var(--text), var(--group-accent) 18%);
+            color: var(--text-heading);
+            border-color: var(--border-accent);
+            background: var(--bg-panel);
         }
 
         .action-bar select {
-            background: var(--bg-input);
-            border-color: var(--border);
             padding: 4px 8px;
         }
 
@@ -540,7 +492,7 @@
             width: 60px;
             height: 14px;
             cursor: pointer;
-            accent-color: var(--text-accent);
+            accent-color: var(--border-accent);
         }
 
         .vol-label {
@@ -1340,7 +1292,7 @@
 
 <header>
     <h1>SANDOPOLIS</h1>
-    <span class="subtitle">Sega Genesis / Sega CD / Sega 32X / Master System / Game Gear / SG-1000 Emulator</span>
+    <span class="subtitle">Sega Genesis / CD / 32X / Master System / Game Gear / SG-1000 Emulator</span>
     <div class="era-tags">
         <span class="era-tag">8-BIT</span>
         <span class="era-tag">16-BIT</span>
@@ -1367,19 +1319,19 @@
 
 <div class="action-bar">
     <div class="action-row">
-        <div class="btn-group tone-audio">
+        <div class="btn-group">
             <span class="btn-group-label">Audio</span>
             <button id="audio-toggle" title="Toggle audio output on or off [M]">ON</button>
             <input class="vol-slider" id="master-volume" max="100" min="0" step="5" title="Master volume level" type="range"
                    value="70">
             <span class="vol-label" id="master-volume-label">70%</span>
         </div>
-        <div class="btn-group tone-save">
+        <div class="btn-group">
             <span class="btn-group-label">Quick Save</span>
             <button id="btn-quick-save" title="Quick save to memory [F5]">Save</button>
             <button id="btn-quick-load" title="Quick load from memory [F6]">Load</button>
         </div>
-        <div class="btn-group tone-save">
+        <div class="btn-group">
             <span class="btn-group-label">State Slot</span>
             <select id="slot-select" title="Select save state slot (1-3) [F9]">
                 <option value="1">1</option>
@@ -1391,7 +1343,7 @@
         </div>
     </div>
     <div class="action-row">
-        <div class="btn-group tone-view">
+        <div class="btn-group">
             <span class="btn-group-label">View</span>
             <button id="btn-fullscreen" title="Fullscreen [F11]">Fullscreen</button>
             <button id="btn-vr" style="display:none"
@@ -1399,12 +1351,12 @@
             </button>
             <button id="theme-toggle" title="Switch to dark theme">Dark</button>
         </div>
-        <div class="btn-group tone-system">
+        <div class="btn-group">
             <span class="btn-group-label">System</span>
             <button aria-expanded="false" id="settings-toggle" title="Settings [F3]">Settings</button>
             <button aria-pressed="false" id="perf-toggle" title="Performance [F2]">Perf</button>
         </div>
-        <div class="btn-group tone-info push-right">
+        <div class="btn-group push-right">
             <span class="btn-group-label">Info</span>
             <button id="help-btn" title="Help [F1]">Help</button>
             <button id="about-btn" title="About Sandopolis">About</button>
