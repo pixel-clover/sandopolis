@@ -467,7 +467,7 @@ pub fn renderHud(renderer: *zsdl3.Renderer, viewport: zsdl3.Rect, perf: *const H
         .x = 12.0 * scale,
         .y = 12.0 * scale,
         .w = max_width + padding * 2.0,
-        .h = padding * 2.0 + 7.0 * scale + 5.0 * scale + line_height * @as(f32, @floatFromInt(lines.len)),
+        .h = padding * 2.0 + 7.0 * scale + 15.0 * scale + line_height * @as(f32, @floatFromInt(lines.len)),
     };
 
     try ui.renderPanel(
@@ -485,18 +485,25 @@ pub fn renderHud(renderer: *zsdl3.Renderer, viewport: zsdl3.Rect, perf: *const H
         panel.x + padding,
         panel.y + padding,
         scale,
-        ui.Colors.blue,
+        ui.Colors.cyan,
         title,
     );
+    try ui.drawDivider(renderer, panel.x + padding, panel.y + padding + 10.0 * scale, panel.w - padding * 2.0, ui.Colors.border_subtle);
 
-    var y = panel.y + padding + 12.0 * scale;
-    for (lines) |line| {
+    var y = panel.y + padding + 14.0 * scale;
+    for (lines, 0..) |line, idx| {
+        if (idx == lines.len - 1) {
+            y += 4.0 * scale;
+            try ui.drawDivider(renderer, panel.x + padding, y - 2.0 * scale, panel.w - padding * 2.0, ui.Colors.border_subtle);
+            y += 4.0 * scale;
+        }
+        const color = if (idx == lines.len - 1) ui.Colors.text_secondary else ui.Colors.text_primary;
         try ui.drawText(
             renderer,
             panel.x + padding,
             y,
             scale,
-            ui.Colors.text_primary,
+            color,
             line,
         );
         y += line_height;

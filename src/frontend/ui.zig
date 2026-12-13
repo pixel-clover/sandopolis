@@ -48,6 +48,7 @@ pub const Colors = struct {
     pub const selection_fill: zsdl3.Color = .{ .r = 0x2B, .g = 0x1D, .b = 0x0F, .a = 0xE8 };
 
     pub const shadow: zsdl3.Color = .{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 0xA6 };
+    pub const border_subtle: zsdl3.Color = .{ .r = 0x2C, .g = 0x32, .b = 0x36, .a = 0xE8 };
 
     pub const success: zsdl3.Color = .{ .r = 0x78, .g = 0xCD, .b = 0xA8, .a = 0xFF };
     pub const failure: zsdl3.Color = .{ .r = 0xE0, .g = 0x6D, .b = 0x53, .a = 0xFF };
@@ -378,8 +379,8 @@ pub fn renderPanel(
         .h = rect.h,
     });
 
-    const top_color = adjustBrightness(fill, 1.15);
-    const bottom_color = adjustBrightness(fill, 0.85);
+    const top_color = adjustBrightness(fill, 1.06);
+    const bottom_color = adjustBrightness(fill, 0.94);
     const gradient_steps: usize = 8; // Number of bands for gradient
     const band_height = rect.h / @as(f32, @floatFromInt(gradient_steps));
 
@@ -397,12 +398,36 @@ pub fn renderPanel(
 
     try zsdl3.setRenderDrawColor(renderer, border);
     try zsdl3.renderRect(renderer, rect);
+    try zsdl3.setRenderDrawColor(renderer, Colors.border_subtle);
     try zsdl3.renderRect(renderer, .{
         .x = rect.x + border_inset,
         .y = rect.y + border_inset,
         .w = rect.w - border_inset * 2.0,
         .h = rect.h - border_inset * 2.0,
     });
+}
+
+/// Draw a 1px horizontal divider line
+pub fn drawDivider(renderer: *zsdl3.Renderer, x: f32, y: f32, w: f32, color: zsdl3.Color) !void {
+    if (w <= 0.0) return;
+    try zsdl3.setRenderDrawColor(renderer, color);
+    try zsdl3.renderFillRect(renderer, .{ .x = x, .y = y, .w = w, .h = 1.0 });
+}
+
+/// Draw a 1px vertical divider line
+pub fn drawVerticalDivider(renderer: *zsdl3.Renderer, x: f32, y: f32, h: f32, color: zsdl3.Color) !void {
+    if (h <= 0.0) return;
+    try zsdl3.setRenderDrawColor(renderer, color);
+    try zsdl3.renderFillRect(renderer, .{ .x = x, .y = y, .w = 1.0, .h = h });
+}
+
+/// Draw a highlighted selection row with a left accent rail
+pub fn drawSelectionRow(renderer: *zsdl3.Renderer, rect: zsdl3.FRect, frame_number: u64, scale: f32) !void {
+    try zsdl3.setRenderDrawColor(renderer, Animation.pulseAlpha(Colors.selection_fill, frame_number, 0xD0, 0xE8));
+    try zsdl3.renderFillRect(renderer, rect);
+    const rail_w = @max(2.0, 2.5 * scale);
+    try zsdl3.setRenderDrawColor(renderer, Animation.pulseColor(Colors.orange, frame_number, 0.85, 1.0));
+    try zsdl3.renderFillRect(renderer, .{ .x = rect.x, .y = rect.y, .w = rail_w, .h = rect.h });
 }
 
 /// Set the renderer clip rect to a panel's bounds (FRect -> integer Rect).
@@ -498,8 +523,8 @@ pub fn renderTwoColumnOverlay(
     }
     const max_lines = @max(left_lines, right_lines);
 
-    const header_height = if (subtitle != null) 22.0 * scale else 14.0 * scale;
-    const footer_height: f32 = if (footer != null) 16.0 * scale else 0;
+    const header_height = if (subtitle != null) 28.0 * scale else 18.0 * scale;
+    const footer_height: f32 = if (footer != null) 18.0 * scale else 0;
     const content_height = line_height * @as(f32, @floatFromInt(max_lines));
 
     var content_width = left_width + column_gap + right_width;
@@ -549,6 +574,8 @@ pub fn renderTwoColumnOverlay(
     const content_y = panel.y + padding + header_height;
     const left_x = panel.x + padding;
     const right_x = panel.x + padding + left_width + column_gap;
+    try drawDivider(renderer, left_x, content_y - 5.0 * scale, panel.w - padding * 2.0, Colors.border_subtle);
+    try drawVerticalDivider(renderer, left_x + left_width + column_gap * 0.5, content_y, content_height, Colors.border_subtle);
 
     var y = content_y;
     for (left_sections, 0..) |section, section_idx| {
@@ -583,6 +610,7 @@ pub fn renderTwoColumnOverlay(
     }
 
     if (footer) |foot| {
+        try drawDivider(renderer, left_x, panel.y + panel.h - padding - 12.0 * scale, panel.w - padding * 2.0, Colors.border_subtle);
         try drawText(
             renderer,
             panel.x + (panel.w - textWidth(foot, scale)) * 0.5,
@@ -709,11 +737,13 @@ pub fn renderToastOverlay(renderer: *zsdl3.Renderer, viewport: zsdl3.Rect, toast
     if (!toast.visible(frame_number)) return;
 
     const scale = overlayScale(viewport);
-    const padding = 8.0 * scale;
+    const pad_x = 10.0 * scale;
+    const pad_y = 7.0 * scale;
+    const accent_w = @max(2.0, 3.0 * scale);
     const text = toast.slice();
     const width = textWidth(text, scale);
-    const panel_width = width + padding * 2.0;
-    const panel_height = padding * 2.0 + 7.0 * scale;
+    const panel_width = width + pad_x * 2.0 + accent_w + 3.0 * scale;
+    const panel_height = pad_y * 2.0 + 7.0 * scale;
     const panel = zsdl3.FRect{
         .x = @max(12.0 * scale, @as(f32, @floatFromInt(viewport.w)) - panel_width - 12.0 * scale),
         .y = 12.0 * scale,
@@ -748,10 +778,18 @@ pub fn renderToastOverlay(renderer: *zsdl3.Renderer, viewport: zsdl3.Rect, toast
     );
     try setClipRect(renderer, panel);
     defer clearClipRect(renderer) catch {};
+    const inset = Spacing.borderInset(scale);
+    try zsdl3.setRenderDrawColor(renderer, toast_colors.border);
+    try zsdl3.renderFillRect(renderer, .{
+        .x = panel.x + inset,
+        .y = panel.y + inset,
+        .w = accent_w,
+        .h = panel.h - inset * 2.0,
+    });
     try drawText(
         renderer,
-        panel.x + padding,
-        panel.y + padding,
+        panel.x + pad_x + accent_w + 3.0 * scale,
+        panel.y + pad_y,
         scale,
         Colors.text_primary,
         text,
@@ -772,14 +810,14 @@ pub fn renderHomeOverlay(
     const footer_a = "(DPAD) MOVE  (A) OR (START) SELECT";
     const footer_b = "[CTRL+O] OPEN ROM  [F1] HELP  [CTRL+Q] QUIT";
     const scale = overlayScale(viewport);
-    const padding = 12.0 * scale;
-    const line_height = 10.0 * scale;
+    const padding = 14.0 * scale;
+    const line_height = 11.5 * scale;
     const item_count = HomeMenuState.itemCount(cfg);
     const note_count: usize = if (cfg.recent_rom_count == 0) 1 else 0;
 
     var line_buffers: [recent_rom_limit + 4][256]u8 = undefined;
     var menu_lines: [recent_rom_limit + 4][]const u8 = undefined;
-    var max_width = textWidth(title, scale);
+    var max_width = @max(250.0 * scale, textWidth(title, scale));
     max_width = @max(max_width, textWidth(subtitle, scale));
     max_width = @max(max_width, textWidth(footer_a, scale));
     max_width = @max(max_width, textWidth(footer_b, scale));
@@ -798,11 +836,13 @@ pub fn renderHomeOverlay(
         max_width = @max(max_width, textWidth(line, scale));
     }
 
-    const body_lines = 3 + note_count + item_count;
     const hvw: f32 = @floatFromInt(viewport.w);
     const hvh: f32 = @floatFromInt(viewport.h);
     const home_w = @min(max_width + padding * 2.0, hvw);
-    const home_h = @min(padding * 2.0 + 7.0 * scale + 6.0 * scale + line_height * @as(f32, @floatFromInt(body_lines)), hvh);
+    const home_h = @min(
+        padding * 2.0 + 27.0 * scale + line_height * @as(f32, @floatFromInt(note_count + item_count)) + 9.0 * scale + line_height * 2.0,
+        hvh,
+    );
     const panel = zsdl3.FRect{
         .x = @max(0.0, (hvw - home_w) * 0.5),
         .y = @max(0.0, (hvh - home_h) * 0.5),
@@ -830,9 +870,16 @@ pub fn renderHomeOverlay(
     );
 
     const text_x = panel.x + padding;
-    var y = panel.y + padding + 13.0 * scale;
-    try drawText(renderer, text_x, y, scale, Colors.text_primary, subtitle);
-    y += line_height;
+    try drawText(
+        renderer,
+        panel.x + (panel.w - textWidth(subtitle, scale)) * 0.5,
+        panel.y + padding + 11.0 * scale,
+        scale,
+        Colors.text_muted,
+        subtitle,
+    );
+    try drawDivider(renderer, text_x, panel.y + padding + 22.0 * scale, panel.w - padding * 2.0, Colors.border_subtle);
+    var y = panel.y + padding + 27.0 * scale;
 
     if (note_count != 0) {
         try drawText(renderer, text_x, y, scale, Colors.text_muted, empty_recent_note);
@@ -843,15 +890,12 @@ pub fn renderHomeOverlay(
         const is_selected = index == home_menu.selected_index;
         if (is_selected) {
             const row_rect = zsdl3.FRect{
-                .x = text_x - 3.0 * scale,
-                .y = y - 1.0 * scale,
-                .w = panel.w - padding * 2.0 + 6.0 * scale,
-                .h = line_height,
+                .x = text_x - 4.0 * scale,
+                .y = y - 2.0 * scale,
+                .w = panel.w - padding * 2.0 + 8.0 * scale,
+                .h = line_height - 1.0 * scale,
             };
-            try zsdl3.setRenderDrawColor(renderer, Animation.pulseAlpha(Colors.selection_fill, frame_number, 0xD0, 0xE8));
-            try zsdl3.renderFillRect(renderer, row_rect);
-            try zsdl3.setRenderDrawColor(renderer, Animation.pulseColor(Colors.orange, frame_number, 0.8, 1.0));
-            try zsdl3.renderRect(renderer, row_rect);
+            try drawSelectionRow(renderer, row_rect, frame_number, scale);
         }
         const action = homeMenuActionForIndex(index, cfg);
         const is_rom = switch (action) {
@@ -859,14 +903,17 @@ pub fn renderHomeOverlay(
             else => false,
         };
         const base_color: zsdl3.Color = if (is_selected) Colors.gold else if (is_rom) Colors.cyan else Colors.text_primary;
-        const color = if (is_selected) Animation.pulseColor(base_color, frame_number, 0.75, 1.0) else base_color;
+        const color = if (is_selected) Animation.pulseColor(base_color, frame_number, 0.8, 1.0) else base_color;
         try drawText(renderer, text_x, y, scale, color, line);
         y += line_height;
     }
 
-    try drawText(renderer, text_x, y, scale, Colors.text_muted, footer_a);
+    y += 4.0 * scale;
+    try drawDivider(renderer, text_x, y, panel.w - padding * 2.0, Colors.border_subtle);
+    y += 5.0 * scale;
+    try drawText(renderer, panel.x + (panel.w - textWidth(footer_a, scale)) * 0.5, y, scale, Colors.text_muted, footer_a);
     y += line_height;
-    try drawText(renderer, text_x, y, scale, Colors.text_muted, footer_b);
+    try drawText(renderer, panel.x + (panel.w - textWidth(footer_b, scale)) * 0.5, y, scale, Colors.text_muted, footer_b);
 }
 
 /// Render the keyboard binding editor overlay
@@ -886,17 +933,21 @@ pub fn renderKeyboardEditorOverlay(
     else
         "[UP/DOWN] MOVE  [ENTER] REBIND  [F5] SAVE  [ESC] CLOSE";
     const scale = overlayScale(viewport);
-    const padding = 10.0 * scale;
-    const line_height = 10.0 * scale;
-    const header_height = 38.0 * scale;
+    const padding = 12.0 * scale;
+    const line_height = 11.0 * scale;
+    const header_height = 40.0 * scale;
     const footer_height = 18.0 * scale;
     const visible_rows = @min(@as(usize, 11), BindingEditorState.selectionCount());
 
+    const vw: f32 = @floatFromInt(viewport.w);
+    const vh: f32 = @floatFromInt(viewport.h);
+    const panel_w = @min(@max(340.0 * scale, vw - 48.0 * scale), vw - 24.0 * scale);
+    const panel_h = @min(header_height + footer_height + @as(f32, @floatFromInt(visible_rows)) * line_height + padding * 2.0, vh - 24.0 * scale);
     const panel = zsdl3.FRect{
-        .x = 12.0 * scale,
-        .y = 12.0 * scale,
-        .w = @as(f32, @floatFromInt(viewport.w)) - 24.0 * scale,
-        .h = header_height + footer_height + @as(f32, @floatFromInt(visible_rows)) * line_height + padding * 2.0,
+        .x = @max(0.0, (vw - panel_w) * 0.5),
+        .y = @max(0.0, (vh - panel_h) * 0.5),
+        .w = panel_w,
+        .h = panel_h,
     };
 
     try renderPanel(
@@ -933,6 +984,7 @@ pub fn renderKeyboardEditorOverlay(
         Colors.text_secondary,
         config_path,
     );
+    try drawDivider(renderer, panel.x + padding, panel.y + padding + header_height - 5.0 * scale, panel.w - padding * 2.0, Colors.border_subtle);
 
     const first_visible = if (editor.selected_index < visible_rows / 2)
         @as(usize, 0)
@@ -946,17 +998,13 @@ pub fn renderKeyboardEditorOverlay(
         const index = first_visible + row;
         const selected = index == editor.selected_index;
         const row_rect = zsdl3.FRect{
-            .x = panel.x + padding - 3.0 * scale,
-            .y = y - 1.0 * scale,
-            .w = panel.w - padding * 2.0 + 6.0 * scale,
-            .h = line_height,
+            .x = panel.x + padding - 4.0 * scale,
+            .y = y - 1.5 * scale,
+            .w = panel.w - padding * 2.0 + 8.0 * scale,
+            .h = line_height - 1.0 * scale,
         };
         if (selected and !bindingEditorTargetForIndex(index).isHeader()) {
-            const pulse_alpha = Animation.pulseAlpha(Colors.selection_fill, frame_number, 0xD0, 0xE8);
-            try zsdl3.setRenderDrawColor(renderer, pulse_alpha);
-            try zsdl3.renderFillRect(renderer, row_rect);
-            try zsdl3.setRenderDrawColor(renderer, Animation.pulseColor(Colors.orange, frame_number, 0.8, 1.0));
-            try zsdl3.renderRect(renderer, row_rect);
+            try drawSelectionRow(renderer, row_rect, frame_number, scale);
         }
 
         const target = bindingEditorTargetForIndex(index);
@@ -979,6 +1027,7 @@ pub fn renderKeyboardEditorOverlay(
         .failed => Colors.failure,
     };
     if (editor.status_message.len != 0) {
+        try drawDivider(renderer, panel.x + padding, panel.y + panel.h - padding - 13.0 * scale, panel.w - padding * 2.0, Colors.border_subtle);
         try drawText(
             renderer,
             panel.x + padding,

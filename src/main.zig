@@ -2438,7 +2438,7 @@ fn renderSaveManagerOverlay(
     }
 
     const row_height = summary_height + path_height + row_gap;
-    const header_height = 13.0 * scale + summary_height * 2.0 + row_gap;
+    const header_height = 17.0 * scale + summary_height * 2.0 + row_gap;
     const list_height = row_height * @as(f32, @floatFromInt(save_manager_slot_count));
     const content_height = if (show_preview) blk: {
         const preview_block_height = summary_height + row_gap + preview_frame_height + row_gap + path_height * 2.0;
@@ -2477,10 +2477,19 @@ fn renderSaveManagerOverlay(
     try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_a);
     y += summary_height;
     try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_b);
+    try ui_render.drawDivider(renderer, text_x, panel.y + padding + header_height - 5.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
     y = panel.y + padding + header_height;
 
     for (summary_lines, path_lines, 0..) |summary_line, path_line, slot_index| {
         const selected = slot_index + 1 == StateFile.normalizePersistentStateSlot(persistent_state_slot);
+        if (selected) {
+            try ui_render.drawSelectionRow(renderer, .{
+                .x = text_x - 4.0 * scale,
+                .y = y - 2.0 * scale,
+                .w = list_width + 8.0 * scale,
+                .h = summary_height + path_height + 2.0 * scale,
+            }, frame_number, scale);
+        }
         const summary_color = if (selected)
             UiAnimation.pulseColor(UiColors.gold, frame_number, 0.8, 1.0)
         else
@@ -2511,6 +2520,13 @@ fn renderSaveManagerOverlay(
 
     if (show_preview) {
         const preview_x = text_x + list_width + preview_gap;
+        try ui_render.drawVerticalDivider(
+            renderer,
+            text_x + list_width + preview_gap * 0.5,
+            panel.y + padding + header_height,
+            content_height,
+            UiColors.border_subtle,
+        );
         var preview_y = panel.y + padding + header_height;
         try drawOverlayText(
             renderer,
@@ -2647,16 +2663,20 @@ fn renderSettingsOverlay(
     audio_enabled: bool,
     current_audio_mode: AudioOutput.RenderMode,
     config_path: []const u8,
+    frame_number: u64,
 ) !void {
     const title = "SETTINGS";
     const controls_a = "[UP] [DOWN] MOVE  [LEFT] [RIGHT] ADJUST";
     const controls_b = "[ENTER] APPLY  [ESC] BACK  (B) CLOSE";
     const heading_video = "VIDEO";
     const heading_audio = "AUDIO";
+    const heading_input = "INPUT";
     const heading_system = "SYSTEM";
+    const heading_ui = "UI";
     const scale = overlayScale(viewport);
-    const padding = 12.0 * scale;
-    const line_height = 10.0 * scale;
+    const padding = 14.0 * scale;
+    const line_height = 11.0 * scale;
+    const column_gap = 22.0 * scale;
 
     var action_buffers: [settings_menu_actions.len][96]u8 = undefined;
     var action_lines: [settings_menu_actions.len][]const u8 = undefined;
@@ -2686,26 +2706,59 @@ fn renderSettingsOverlay(
     const timing_line = if (machine.palMode()) "TIMING PAL 50HZ" else "TIMING NTSC 60HZ";
     const region_line = if (machine.consoleIsOverseas()) "REGION OVERSEAS" else "REGION DOMESTIC";
 
-    var path_display_buf: [64]u8 = undefined;
-    const config_display = if (config_path.len > 56) blk: {
-        const tail = config_path[config_path.len - 53 ..];
+    var path_display_buf: [40]u8 = undefined;
+    const config_display = if (config_path.len > 36) blk: {
+        const tail = config_path[config_path.len - 33 ..];
         break :blk std.fmt.bufPrint(&path_display_buf, "...{s}", .{tail}) catch config_path;
     } else config_path;
 
-    var max_width = overlayTextWidth(title, scale);
+    const hint = settingsActionHint(settings.currentAction());
+
+    var left_width = overlayTextWidth(heading_video, scale);
+    for ([_][]const u8{
+        heading_audio,
+        heading_ui,
+        action_lines[0],
+        action_lines[1],
+        action_lines[2],
+        renderer_line,
+        action_lines[3],
+        action_lines[4],
+        audio_output_line,
+        action_lines[8],
+    }) |line| {
+        left_width = @max(left_width, overlayTextWidth(line, scale));
+    }
+
+    var right_width = overlayTextWidth(heading_input, scale);
+    for ([_][]const u8{
+        heading_system,
+        action_lines[5],
+        action_lines[6],
+        action_lines[7],
+        timing_line,
+        region_line,
+        config_display,
+        action_lines[9],
+    }) |line| {
+        right_width = @max(right_width, overlayTextWidth(line, scale));
+    }
+
+    var max_width = left_width + column_gap + right_width;
+    max_width = @max(max_width, overlayTextWidth(title, scale));
     max_width = @max(max_width, overlayTextWidth(controls_a, scale));
     max_width = @max(max_width, overlayTextWidth(controls_b, scale));
-    for (action_lines) |line| max_width = @max(max_width, overlayTextWidth(line, scale));
-    for ([_][]const u8{ heading_video, heading_audio, heading_system, renderer_line, audio_output_line, timing_line, region_line, config_display }) |line| {
-        max_width = @max(max_width, overlayTextWidth(line, scale));
-    }
-    max_width = @max(max_width, overlayTextWidth(settingsActionHint(settings.currentAction()), scale));
+    max_width = @max(max_width, overlayTextWidth(hint, scale));
 
-    const body_lines: f32 = 29.0;
+    const header_height = 38.0 * scale;
+    const content_lines: f32 = 13.0;
+    const content_height = line_height * content_lines;
+    const footer_height = 18.0 * scale;
+
     const stw: f32 = @floatFromInt(viewport.w);
     const sth: f32 = @floatFromInt(viewport.h);
     const settings_w = @min(max_width + padding * 2.0, stw);
-    const settings_h = @min(padding * 2.0 + 12.0 * scale + line_height * body_lines, sth);
+    const settings_h = @min(padding * 2.0 + header_height + content_height + footer_height, sth);
     const panel = zsdl3.FRect{
         .x = @max(0.0, (stw - settings_w) * 0.5),
         .y = @max(0.0, (sth - settings_h) * 0.5),
@@ -2731,74 +2784,120 @@ fn renderSettingsOverlay(
         UiColors.gold,
         title,
     );
+    try drawOverlayText(
+        renderer,
+        panel.x + (panel.w - overlayTextWidth(controls_a, scale)) * 0.5,
+        panel.y + padding + 11.0 * scale,
+        scale,
+        UiColors.text_muted,
+        controls_a,
+    );
+    try drawOverlayText(
+        renderer,
+        panel.x + (panel.w - overlayTextWidth(controls_b, scale)) * 0.5,
+        panel.y + padding + 21.0 * scale,
+        scale,
+        UiColors.text_muted,
+        controls_b,
+    );
 
-    const text_x = panel.x + padding;
-    var y = panel.y + padding + 12.0 * scale;
-    try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_a);
-    y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_b);
-    y += line_height;
+    const left_x = panel.x + padding;
+    const right_x = left_x + left_width + column_gap;
+    const content_y = panel.y + padding + header_height;
+    try ui_render.drawDivider(renderer, left_x, content_y - 5.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
+    try ui_render.drawVerticalDivider(renderer, left_x + left_width + column_gap * 0.5, content_y, content_height, UiColors.border_subtle);
 
     const heading_color = UiColors.cyan;
     const info_color = UiColors.text_muted;
     const selected_color = UiColors.text_selected;
     const normal_color = UiColors.text_primary;
-
-    const actionColor = struct {
-        fn f(cur: SettingsMenuAction, target: SettingsMenuAction, sel: zsdl3.Color, norm: zsdl3.Color) zsdl3.Color {
-            return if (cur == target) sel else norm;
-        }
-    }.f;
     const cur = settings.currentAction();
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, heading_video);
+    const drawActionRow = struct {
+        fn f(
+            r: *zsdl3.Renderer,
+            x: f32,
+            row_y: f32,
+            col_w: f32,
+            row_h: f32,
+            sc: f32,
+            fn_num: u64,
+            cur_act: SettingsMenuAction,
+            target: SettingsMenuAction,
+            sel_col: zsdl3.Color,
+            norm_col: zsdl3.Color,
+            line: []const u8,
+        ) !void {
+            const is_sel = cur_act == target;
+            if (is_sel) {
+                try ui_render.drawSelectionRow(r, .{
+                    .x = x - 4.0 * sc,
+                    .y = row_y - 1.5 * sc,
+                    .w = col_w + 8.0 * sc,
+                    .h = row_h - 1.0 * sc,
+                }, fn_num, sc);
+            }
+            try drawOverlayText(r, x, row_y, sc, if (is_sel) sel_col else norm_col, line);
+        }
+    }.f;
+
+    // Left column: VIDEO, AUDIO, UI
+    var y = content_y;
+    try drawOverlayText(renderer, left_x, y, scale, heading_color, heading_video);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .video_aspect_mode, selected_color, normal_color), action_lines[0]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .video_aspect_mode, selected_color, normal_color, action_lines[0]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .video_scale_mode, selected_color, normal_color), action_lines[1]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .video_scale_mode, selected_color, normal_color, action_lines[1]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .fullscreen, selected_color, normal_color), action_lines[2]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .fullscreen, selected_color, normal_color, action_lines[2]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, renderer_line);
+    try drawOverlayText(renderer, left_x, y, scale, info_color, renderer_line);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, heading_audio);
+    try drawOverlayText(renderer, left_x, y, scale, heading_color, heading_audio);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .audio_render_mode, selected_color, normal_color), action_lines[3]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .audio_render_mode, selected_color, normal_color, action_lines[3]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .psg_volume, selected_color, normal_color), action_lines[4]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .psg_volume, selected_color, normal_color, action_lines[4]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, audio_output_line);
+    try drawOverlayText(renderer, left_x, y, scale, info_color, audio_output_line);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, "INPUT");
+    try drawOverlayText(renderer, left_x, y, scale, heading_color, heading_ui);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .controller_p1_type, selected_color, normal_color), action_lines[5]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .font_face, selected_color, normal_color, action_lines[8]);
+
+    // Right column: INPUT, SYSTEM, CLOSE
+    y = content_y;
+    try drawOverlayText(renderer, right_x, y, scale, heading_color, heading_input);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .controller_p2_type, selected_color, normal_color), action_lines[6]);
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .controller_p1_type, selected_color, normal_color, action_lines[5]);
+    y += line_height;
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .controller_p2_type, selected_color, normal_color, action_lines[6]);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, heading_system);
+    try drawOverlayText(renderer, right_x, y, scale, heading_color, heading_system);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .performance_hud, selected_color, normal_color), action_lines[7]);
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .performance_hud, selected_color, normal_color, action_lines[7]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, timing_line);
+    try drawOverlayText(renderer, right_x, y, scale, info_color, timing_line);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, region_line);
+    try drawOverlayText(renderer, right_x, y, scale, info_color, region_line);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, config_display);
+    try drawOverlayText(renderer, right_x, y, scale, info_color, config_display);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, "UI");
-    y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .font_face, selected_color, normal_color), action_lines[8]);
-    y += line_height * 2.0;
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .close, selected_color, normal_color, action_lines[9]);
 
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .close, selected_color, normal_color), action_lines[9]);
-    y += line_height * 2.0;
-
-    const hint = settingsActionHint(cur);
-    try drawOverlayText(renderer, text_x, y, scale, info_color, hint);
+    try ui_render.drawDivider(renderer, left_x, panel.y + panel.h - padding - 12.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
+    try drawOverlayText(
+        renderer,
+        panel.x + (panel.w - overlayTextWidth(hint, scale)) * 0.5,
+        panel.y + panel.h - padding - 7.0 * scale,
+        scale,
+        info_color,
+        hint,
+    );
 }
 
 fn renderFrontendOverlay(
@@ -2842,7 +2941,7 @@ fn renderFrontendOverlay(
         .game_info => try renderGameInfoOverlay(renderer, viewport, machine),
         .dialog => try renderDialogOverlay(renderer, viewport),
         .keyboard_editor => try renderKeyboardEditorOverlay(renderer, viewport, editor, bindings, frontend_frame_number, config_path),
-        .settings => try renderSettingsOverlay(renderer, viewport, ui, settings, frontend_config, bindings, machine, window, audio_enabled, current_audio_mode, config_path),
+        .settings => try renderSettingsOverlay(renderer, viewport, ui, settings, frontend_config, bindings, machine, window, audio_enabled, current_audio_mode, config_path, frontend_frame_number),
         .save_manager => try renderSaveManagerOverlay(renderer, viewport, save_manager, persistent_state_slot, frontend_frame_number),
         .help => try renderHelpOverlay(renderer, viewport, bindings, persistent_state_slot),
         .home => try renderHomeOverlay(renderer, viewport, home_menu, frontend_config, frontend_frame_number),

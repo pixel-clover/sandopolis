@@ -215,6 +215,25 @@ pub fn render(
         try ui.drawText(renderer, content_x + glyph_w * 5, y, scale, mem_color, "MEM");
         try ui.drawText(renderer, content_x + glyph_w * 10, y, scale, vdp_color, "VDP");
         try ui.drawText(renderer, content_x + glyph_w * 15, y, scale, tile_color, "TILE");
+
+        const active_x = switch (state.tab) {
+            .cpu => content_x,
+            .memory => content_x + glyph_w * 5,
+            .vdp => content_x + glyph_w * 10,
+            .tiles => content_x + glyph_w * 15,
+        };
+        const active_w = switch (state.tab) {
+            .cpu, .memory, .vdp => glyph_w * 3,
+            .tiles => glyph_w * 4,
+        };
+        try zsdl3.setRenderDrawColor(renderer, ui.Colors.cyan);
+        try zsdl3.renderFillRect(renderer, .{
+            .x = active_x,
+            .y = y + line_h * 0.9,
+            .w = active_w,
+            .h = 2.0 * scale,
+        });
+        try ui.drawDivider(renderer, content_x, panel_y + padding + line_h * 1.25, content_w, ui.Colors.border_subtle);
         y += line_h * 1.5;
     }
 
@@ -228,6 +247,7 @@ pub fn render(
     }
 
     const footer_y = panel_y + panel_h - padding - line_h;
+    try ui.drawDivider(renderer, content_x, footer_y - 3.5 * scale, content_w, ui.Colors.border_subtle);
     const footer_text = switch (state.tab) {
         .cpu => "[SPC] STEP [B] BRK [G] RUN [F10] CLOSE [TAB] TABS",
         .memory => "[F10] CLOSE  [TAB] TABS  [PGUP/DN] SCROLL",

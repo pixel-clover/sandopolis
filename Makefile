@@ -151,7 +151,7 @@ web: wasm ## Build WASM and assemble the web directory for deployment
 
 web-serve: web ## Build and serve the web emulator locally
 	@echo "Serving Sandopolis web emulator locally"
-	cd web && python3 -m http.server 8000
+	cd web && python3 -m http.server 8085
 
 install-deps: ## Install system dependencies (for Debian-based systems)
 	@echo "Installing system dependencies..."
