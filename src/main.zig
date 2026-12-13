@@ -2309,7 +2309,7 @@ fn renderSaveManagerPreview(
     try renderOverlayPanel(
         renderer,
         frame,
-        .{ .r = 0x08, .g = 0x0E, .b = 0x13, .a = 0xF0 },
+        UiColors.panel_preview,
         UiColors.blue,
         scale,
     );
@@ -2468,7 +2468,7 @@ fn renderSaveManagerOverlay(
         panel.x + (panel.w - overlayTextWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        UiColors.orange,
+        UiColors.gold,
         title,
     );
 
@@ -2482,7 +2482,7 @@ fn renderSaveManagerOverlay(
     for (summary_lines, path_lines, 0..) |summary_line, path_line, slot_index| {
         const selected = slot_index + 1 == StateFile.normalizePersistentStateSlot(persistent_state_slot);
         const summary_color = if (selected)
-            UiAnimation.pulseColor(UiColors.orange, frame_number, 0.75, 1.0)
+            UiAnimation.pulseColor(UiColors.gold, frame_number, 0.8, 1.0)
         else
             UiColors.text_primary;
         try drawOverlayText(
@@ -2495,7 +2495,7 @@ fn renderSaveManagerOverlay(
         );
         y += summary_height;
         const path_color = if (selected)
-            UiAnimation.pulseColor(UiColors.gold, frame_number, 0.8, 1.0)
+            UiAnimation.pulseColor(UiColors.text_selected, frame_number, 0.8, 1.0)
         else
             UiColors.text_muted;
         try drawOverlayText(
@@ -2545,7 +2545,7 @@ fn renderSaveManagerOverlay(
             preview_x + (preview_width_required - overlayTextWidth(preview_name, scale)) * 0.5,
             preview_y,
             scale,
-            UiColors.orange,
+            UiColors.gold,
             preview_name,
         );
     }
@@ -2619,7 +2619,7 @@ fn renderGameInfoOverlay(
         panel.x + (panel.w - overlayTextWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        UiColors.orange,
+        UiColors.gold,
         title,
     );
 
@@ -2728,7 +2728,7 @@ fn renderSettingsOverlay(
         panel.x + (panel.w - overlayTextWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        UiColors.orange,
+        UiColors.gold,
         title,
     );
 
@@ -4010,7 +4010,7 @@ pub fn main(init: std.process.Init) !void {
         frame_phases.upload_ns = (platform.Instant.now() catch upload_start).since(upload_start);
 
         const draw_start = platform.Instant.now() catch frame_timer;
-        try zsdl3.setRenderDrawColor(renderer, .{ .r = 0x20, .g = 0x20, .b = 0x20, .a = 0xFF });
+        try zsdl3.setRenderDrawColor(renderer, UiColors.window_bg);
         try zsdl3.renderClear(renderer);
         const active_width = machine.framebufferWidth();
         const source_rect = zsdl3.FRect{

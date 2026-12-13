@@ -23,33 +23,37 @@ const BindingEditorState = binding_editor.State;
 const bindingEditorRowText = binding_editor.rowText;
 const bindingEditorTargetForIndex = binding_editor.targetForIndex;
 
+// Sanzo Wada Palette 255: Raw Sienna (#bb7125), Pyrite Yellow (#cab356),
+// Calamine BLue (#78cdd0), Black (#111314), with derived warm obsidian/ivory neutrals.
 pub const Colors = struct {
-    pub const panel_primary: zsdl3.Color = .{ .r = 0x0D, .g = 0x11, .b = 0x17, .a = 0xE8 };
-    pub const panel_secondary: zsdl3.Color = .{ .r = 0x0E, .g = 0x14, .b = 0x19, .a = 0xEE };
-    pub const panel_overlay: zsdl3.Color = .{ .r = 0x0F, .g = 0x13, .b = 0x18, .a = 0xD8 };
+    pub const window_bg: zsdl3.Color = .{ .r = 0x11, .g = 0x13, .b = 0x14, .a = 0xFF };
+    pub const panel_primary: zsdl3.Color = .{ .r = 0x11, .g = 0x13, .b = 0x14, .a = 0xEE };
+    pub const panel_secondary: zsdl3.Color = .{ .r = 0x16, .g = 0x19, .b = 0x1B, .a = 0xF2 };
+    pub const panel_overlay: zsdl3.Color = .{ .r = 0x11, .g = 0x13, .b = 0x14, .a = 0xDC };
+    pub const panel_preview: zsdl3.Color = .{ .r = 0x0C, .g = 0x0E, .b = 0x0F, .a = 0xF0 };
 
-    pub const orange: zsdl3.Color = .{ .r = 0xF7, .g = 0xA4, .b = 0x1D, .a = 0xFF };
-    pub const gold: zsdl3.Color = .{ .r = 0xF5, .g = 0xC6, .b = 0x42, .a = 0xFF };
+    pub const orange: zsdl3.Color = .{ .r = 0xBB, .g = 0x71, .b = 0x25, .a = 0xFF }; // Raw Sienna
+    pub const gold: zsdl3.Color = .{ .r = 0xCA, .g = 0xB3, .b = 0x56, .a = 0xFF }; // Pyrite Yellow
 
-    pub const blue: zsdl3.Color = .{ .r = 0x5B, .g = 0x8D, .b = 0xBE, .a = 0xFF };
-    pub const cyan: zsdl3.Color = .{ .r = 0x6E, .g = 0xB8, .b = 0xD4, .a = 0xFF };
+    pub const blue: zsdl3.Color = .{ .r = 0x4E, .g = 0x95, .b = 0x9C, .a = 0xFF }; // Derived Calamine BLue border
+    pub const cyan: zsdl3.Color = .{ .r = 0x78, .g = 0xCD, .b = 0xD0, .a = 0xFF }; // Calamine BLue
 
-    pub const green: zsdl3.Color = .{ .r = 0x7C, .g = 0xDB, .b = 0xB8, .a = 0xFF };
-    pub const red: zsdl3.Color = .{ .r = 0xE8, .g = 0x5D, .b = 0x5D, .a = 0xFF };
+    pub const green: zsdl3.Color = .{ .r = 0x78, .g = 0xCD, .b = 0xA8, .a = 0xFF };
+    pub const red: zsdl3.Color = .{ .r = 0xE0, .g = 0x6D, .b = 0x53, .a = 0xFF };
 
-    pub const text_primary: zsdl3.Color = .{ .r = 0xE6, .g = 0xED, .b = 0xF3, .a = 0xFF };
-    pub const text_secondary: zsdl3.Color = .{ .r = 0x8B, .g = 0x94, .b = 0x9E, .a = 0xFF };
-    pub const text_selected: zsdl3.Color = .{ .r = 0xFF, .g = 0xE0, .b = 0x99, .a = 0xFF };
-    pub const text_muted: zsdl3.Color = .{ .r = 0xC7, .g = 0xD2, .b = 0xE0, .a = 0xFF };
-    pub const selection_fill: zsdl3.Color = .{ .r = 0x2C, .g = 0x1A, .b = 0x08, .a = 0xE8 };
+    pub const text_primary: zsdl3.Color = .{ .r = 0xEB, .g = 0xE6, .b = 0xDC, .a = 0xFF };
+    pub const text_secondary: zsdl3.Color = .{ .r = 0x9C, .g = 0x97, .b = 0x8B, .a = 0xFF };
+    pub const text_selected: zsdl3.Color = .{ .r = 0xF3, .g = 0xE3, .b = 0xAC, .a = 0xFF };
+    pub const text_muted: zsdl3.Color = .{ .r = 0xC6, .g = 0xC0, .b = 0xB3, .a = 0xFF };
+    pub const selection_fill: zsdl3.Color = .{ .r = 0x2B, .g = 0x1D, .b = 0x0F, .a = 0xE8 };
 
-    pub const shadow: zsdl3.Color = .{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 0x99 };
+    pub const shadow: zsdl3.Color = .{ .r = 0x00, .g = 0x00, .b = 0x00, .a = 0xA6 };
 
-    pub const success: zsdl3.Color = .{ .r = 0x89, .g = 0xDA, .b = 0xA2, .a = 0xFF };
-    pub const failure: zsdl3.Color = .{ .r = 0xFF, .g = 0x9B, .b = 0x8E, .a = 0xFF };
+    pub const success: zsdl3.Color = .{ .r = 0x78, .g = 0xCD, .b = 0xA8, .a = 0xFF };
+    pub const failure: zsdl3.Color = .{ .r = 0xE0, .g = 0x6D, .b = 0x53, .a = 0xFF };
 
-    pub const toast_success_fill: zsdl3.Color = .{ .r = 0x0D, .g = 0x18, .b = 0x12, .a = 0xE8 };
-    pub const toast_failure_fill: zsdl3.Color = .{ .r = 0x1B, .g = 0x0F, .b = 0x11, .a = 0xEC };
+    pub const toast_success_fill: zsdl3.Color = .{ .r = 0x11, .g = 0x1C, .b = 0x19, .a = 0xEE };
+    pub const toast_failure_fill: zsdl3.Color = .{ .r = 0x22, .g = 0x14, .b = 0x11, .a = 0xF0 };
 };
 
 pub const Spacing = struct {
@@ -527,7 +531,7 @@ pub fn renderTwoColumnOverlay(
         panel.x + (panel.w - textWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        border_color,
+        Colors.gold,
         title,
     );
 
@@ -821,7 +825,7 @@ pub fn renderHomeOverlay(
         panel.x + (panel.w - textWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        Colors.orange,
+        Colors.gold,
         title,
     );
 
@@ -854,7 +858,7 @@ pub fn renderHomeOverlay(
             .recent_rom => true,
             else => false,
         };
-        const base_color: zsdl3.Color = if (is_selected) Colors.orange else if (is_rom) Colors.cyan else Colors.text_primary;
+        const base_color: zsdl3.Color = if (is_selected) Colors.gold else if (is_rom) Colors.cyan else Colors.text_primary;
         const color = if (is_selected) Animation.pulseColor(base_color, frame_number, 0.75, 1.0) else base_color;
         try drawText(renderer, text_x, y, scale, color, line);
         y += line_height;
@@ -910,7 +914,7 @@ pub fn renderKeyboardEditorOverlay(
         panel.x + padding,
         panel.y + padding,
         scale,
-        Colors.orange,
+        Colors.gold,
         title,
     );
     try drawText(

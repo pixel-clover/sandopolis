@@ -49,55 +49,81 @@
             font-display: swap;
         }
 
-        /* Dark: Genesis console: black chassis, Sega blue, 16-BIT gold */
+        /* Dark: Sanzo Wada Palette 255 (Raw Sienna #bb7125, Pyrite Yellow #cab356, Calamine BLue #78cdd0, Black #111314) + derived warm obsidian/ivory neutrals */
         :root[data-theme="dark"] {
-            --bg: #08080E;
-            --bg-panel: #101018;
-            --bg-input: #0C0C14;
-            --bg-btn-hover: #1C1C2C;
-            --border: #28283C;
-            --border-accent: #0060A8;
-            --text: #D0D4E0;
-            --text-muted: #6A6E88;
-            --text-accent: #C8A830;
-            --text-link: #4488CC;
-            --text-heading: #0080D0;
-            --toast-bg: #101018;
-            --toast-border: #C8A830;
-            --toast-text: #C8A830;
-            --screen-bg: #000;
-            --group-bg: #0E0E18;
-            --error-bg: rgba(200, 40, 40, 0.14);
-            --error-border: #CC3030;
-            --overlay-bg: rgba(4, 4, 8, 0.85);
+            --bg: #111314;
+            --bg-panel: #171A1C;
+            --bg-input: #131618;
+            --bg-btn-hover: #212629;
+            --bg-glow: #78CDD0;
+            --border: #2C3236;
+            --border-accent: #78CDD0;
+            --text: #EBE6DC;
+            --text-muted: #9C978B;
+            --text-accent: #CAB356;
+            --text-warm: #BB7125;
+            --accent-contrast: #111314;
+            --text-link: #78CDD0;
+            --text-heading: #78CDD0;
+            --era-bg: #CAB356;
+            --tone-cool: #78CDD0;
+            --tone-warm: #CAB356;
+            --tone-earth: #BB7125;
+            --tone-muted: #9C978B;
+            --toast-bg: #171A1C;
+            --toast-border: #CAB356;
+            --toast-text: #CAB356;
+            --screen-bg: #0B0D0E;
+            --screen-frame: #202528;
+            --group-bg: #141719;
+            --hud-bg: rgba(17, 19, 20, 0.92);
+            --hud-border: #2C3236;
+            --hud-label: #9C978B;
+            --hud-value: #CAB356;
+            --error-bg: rgba(224, 109, 83, 0.14);
+            --error-border: #E06D53;
+            --overlay-bg: rgba(11, 13, 14, 0.84);
         }
 
-        /* Light: Genesis box art: cream white, Sega blue, gold accents */
+        /* Light: Sanzo Wada Palette 343 (Burnt Sienna #ae5224, Ivory Buff #ebd3a2, Deep Grayish Olive #635a3a, Vandar Poel's Blue #064f6e) + derived warm paper/ink neutrals */
         :root[data-theme="light"] {
-            --bg: #F0EDE6;
-            --bg-panel: #FAF8F4;
-            --bg-input: #EBE8E0;
-            --bg-btn-hover: #E0DDD4;
-            --border: #C0BCA8;
-            --border-accent: #004C90;
-            --text: #18181E;
-            --text-muted: #58585E;
-            --text-accent: #9A7810;
-            --text-link: #004C90;
-            --text-heading: #003870;
-            --toast-bg: #FAF8F4;
-            --toast-border: #9A7810;
-            --toast-text: #9A7810;
-            --screen-bg: #080810;
-            --group-bg: #E8E4DA;
-            --error-bg: rgba(200, 40, 40, 0.08);
-            --error-border: #CC3030;
-            --overlay-bg: rgba(8, 8, 14, 0.5);
+            --bg: #F6F1E6;
+            --bg-panel: #FCFAF4;
+            --bg-input: #F2EAD8;
+            --bg-btn-hover: #EBD3A2;
+            --bg-glow: #EBD3A2;
+            --border: #CFC0A0;
+            --border-accent: #064F6E;
+            --text: #1D2224;
+            --text-muted: #635A3A;
+            --text-accent: #AE5224;
+            --text-warm: #AE5224;
+            --accent-contrast: #FCFAF4;
+            --text-link: #064F6E;
+            --text-heading: #064F6E;
+            --era-bg: #EBD3A2;
+            --tone-cool: #064F6E;
+            --tone-warm: #AE5224;
+            --tone-earth: #635A3A;
+            --tone-muted: #635A3A;
+            --toast-bg: #FCFAF4;
+            --toast-border: #AE5224;
+            --toast-text: #AE5224;
+            --screen-bg: #111314;
+            --screen-frame: #1C2224;
+            --group-bg: #F5EFE2;
+            --hud-bg: rgba(252, 250, 244, 0.94);
+            --hud-border: #CFC0A0;
+            --hud-label: #635A3A;
+            --hud-value: #064F6E;
+            --error-bg: rgba(168, 45, 36, 0.08);
+            --error-border: #A82D24;
+            --overlay-bg: rgba(17, 19, 20, 0.52);
         }
 
         body {
             background:
-                radial-gradient(circle at top, color-mix(in srgb, var(--text-heading) 7%, transparent), transparent 34rem),
+                radial-gradient(circle at top, color-mix(in srgb, var(--bg-glow) 18%, transparent), transparent 36rem),
                 var(--bg);
             color: var(--text);
             font-family: var(--font-ui);
@@ -139,15 +165,15 @@
         header .era-tag {
             display: inline-block;
             color: var(--text-accent);
+            background: color-mix(in srgb, var(--era-bg) 22%, transparent);
             font-size: 0.55rem;
             font-family: var(--font-mono);
             font-weight: 500;
             letter-spacing: 0.15em;
-            border: 1px solid var(--text-accent);
+            border: 1px solid color-mix(in srgb, var(--text-accent) 65%, transparent);
             border-radius: 2px;
             padding: 1px 6px;
             margin-top: 4px;
-            opacity: 0.7;
         }
 
         /* Error banner */
@@ -237,7 +263,7 @@
         #screen-container {
             position: relative;
             background: var(--screen-bg);
-            border: 3px solid #1A1A24;
+            border: 3px solid var(--screen-frame);
             border-radius: var(--radius-md);
             overflow: hidden;
             box-shadow: 0 0 0 1px var(--border-accent), var(--shadow-md), inset 0 0 20px rgba(0, 0, 0, 0.4);
@@ -381,23 +407,23 @@
         }
 
         .btn-group.tone-audio {
-            --group-accent: #0070B8;
+            --group-accent: var(--tone-cool);
         }
 
         .btn-group.tone-save {
-            --group-accent: #B89820;
+            --group-accent: var(--tone-warm);
         }
 
         .btn-group.tone-view {
-            --group-accent: #0070B8;
+            --group-accent: var(--tone-cool);
         }
 
         .btn-group.tone-system {
-            --group-accent: #606880;
+            --group-accent: var(--tone-earth);
         }
 
         .btn-group.tone-info {
-            --group-accent: #606880;
+            --group-accent: var(--tone-muted);
             opacity: 0.92;
         }
 
@@ -715,7 +741,7 @@
         .remap-btn.listening {
             border-color: var(--text-accent);
             background: var(--text-accent);
-            color: #fff;
+            color: var(--accent-contrast);
             animation: pulse 0.8s ease-in-out infinite alternate;
         }
 
@@ -919,12 +945,12 @@
             top: 50px;
             left: 10px;
             z-index: 40;
-            background: rgba(10, 14, 26, 0.88);
-            border: 1px solid var(--border);
+            background: var(--hud-bg);
+            border: 1px solid var(--hud-border);
             border-radius: var(--radius-sm);
             padding: 6px 10px;
             font-size: 0.62rem;
-            color: #A0A880;
+            color: var(--hud-label);
             backdrop-filter: blur(6px);
             -webkit-backdrop-filter: blur(6px);
             min-width: 180px;
@@ -943,11 +969,11 @@
         }
 
         .perf-row span:first-child {
-            color: #707860;
+            color: var(--hud-label);
         }
 
         .perf-row span:last-child {
-            color: #C8D0A0;
+            color: var(--hud-value);
             font-variant-numeric: tabular-nums;
             max-width: 160px;
             overflow: hidden;
