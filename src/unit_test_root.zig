@@ -56,6 +56,10 @@ const input_gamepad = @import("input/gamepad.zig");
 const input_keyboard = @import("input/keyboard.zig");
 const libretro = @import("libretro.zig");
 const platform_mod = @import("platform.zig");
+const s32x_sh2_cache = @import("s32x/sh2/cache.zig");
+const s32x_sh2_peripherals = @import("s32x/sh2/peripherals.zig");
+const s32x_sh2_cpu = @import("s32x/sh2/cpu.zig");
+const s32x_sh2_instructions = @import("s32x/sh2/instructions.zig");
 
 comptime {
     _ = audio_blip_buf;
@@ -115,4 +119,8 @@ comptime {
     _ = input_keyboard;
     _ = libretro;
     _ = platform_mod;
+    _ = s32x_sh2_cache;
+    _ = s32x_sh2_peripherals;
+    _ = s32x_sh2_cpu;
+    _ = s32x_sh2_instructions;
 }
