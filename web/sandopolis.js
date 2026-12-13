@@ -220,8 +220,10 @@ async function init() {
     document.getElementById("slot-select").addEventListener("change", (ev) => {
         currentSlot = parseInt(ev.target.value);
     });
-    document.getElementById("settings-toggle").addEventListener("click", () => {
-        document.getElementById("settings-panel").classList.toggle("hidden");
+    document.getElementById("settings-toggle").addEventListener("click", (ev) => {
+        const hidden = document.getElementById("settings-panel").classList.toggle("hidden");
+        ev.currentTarget.classList.toggle("active", !hidden);
+        ev.currentTarget.setAttribute("aria-expanded", String(!hidden));
     });
     document.getElementById("theme-toggle").addEventListener("click", toggleTheme);
     document.getElementById("help-btn").addEventListener("click", toggleHelp);
@@ -691,7 +693,10 @@ function toggleTheme() {
 
 function applyTheme(theme) {
     document.documentElement.setAttribute("data-theme", theme);
-    document.getElementById("theme-toggle").textContent = theme === "dark" ? "Dark" : "Light";
+    const btn = document.getElementById("theme-toggle");
+    const nextTheme = theme === "dark" ? "light" : "dark";
+    btn.textContent = nextTheme === "dark" ? "Dark" : "Light";
+    btn.title = `Switch to ${nextTheme} theme`;
 }
 
 function readWasmString(ptrFn, lenFn) {
@@ -839,6 +844,9 @@ let perfInterval = null;
 function togglePerf() {
     perfVisible = !perfVisible;
     const hud = document.getElementById("perf-hud");
+    const btn = document.getElementById("perf-toggle");
+    btn.classList.toggle("active", perfVisible);
+    btn.setAttribute("aria-pressed", String(perfVisible));
     if (perfVisible) {
         hud.classList.remove("hidden");
         perfInterval = setInterval(updatePerf, 500);
@@ -1026,7 +1034,9 @@ function toggleAudio() {
 
 function updateAudioToggleLabel() {
     const retry = audioEnabled && running && audioCtx && audioCtx.state !== "running";
-    document.getElementById("audio-toggle").textContent = retry ? "RETRY" : audioEnabled ? "ON" : "OFF";
+    const btn = document.getElementById("audio-toggle");
+    btn.textContent = retry ? "RETRY" : audioEnabled ? "ON" : "OFF";
+    btn.classList.toggle("active", audioEnabled && !retry);
 }
 
 // Audio (Firefox-compatible: no outputChannelCount, handle mono fallback)
