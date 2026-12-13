@@ -190,6 +190,10 @@ pub const FrontendConfig = struct {
     segacd_bios_us: PathCopy = .{},
     segacd_bios_eu: PathCopy = .{},
     segacd_bios_jp: PathCopy = .{},
+    /// Sega 32X BIOS images (G, M, S). Empty when not configured.
+    s32x_bios_g: PathCopy = .{},
+    s32x_bios_m: PathCopy = .{},
+    s32x_bios_s: PathCopy = .{},
 
     pub fn parseContents(contents: []const u8) !FrontendConfig {
         var config = FrontendConfig{};
@@ -235,6 +239,12 @@ pub const FrontendConfig = struct {
                 config.segacd_bios_eu.set(rhs);
             } else if (std.ascii.eqlIgnoreCase(lhs, "segacd.bios_jp")) {
                 config.segacd_bios_jp.set(rhs);
+            } else if (std.ascii.eqlIgnoreCase(lhs, "s32x.bios_g")) {
+                config.s32x_bios_g.set(rhs);
+            } else if (std.ascii.eqlIgnoreCase(lhs, "s32x.bios_m")) {
+                config.s32x_bios_m.set(rhs);
+            } else if (std.ascii.eqlIgnoreCase(lhs, "s32x.bios_s")) {
+                config.s32x_bios_s.set(rhs);
             }
         }
 
@@ -273,6 +283,9 @@ pub const FrontendConfig = struct {
         if (self.segacd_bios_us.len != 0) try writer.print("segacd.bios_us = {s}\n", .{self.segacd_bios_us.slice()});
         if (self.segacd_bios_eu.len != 0) try writer.print("segacd.bios_eu = {s}\n", .{self.segacd_bios_eu.slice()});
         if (self.segacd_bios_jp.len != 0) try writer.print("segacd.bios_jp = {s}\n", .{self.segacd_bios_jp.slice()});
+        if (self.s32x_bios_g.len != 0) try writer.print("s32x.bios_g = {s}\n", .{self.s32x_bios_g.slice()});
+        if (self.s32x_bios_m.len != 0) try writer.print("s32x.bios_m = {s}\n", .{self.s32x_bios_m.slice()});
+        if (self.s32x_bios_s.len != 0) try writer.print("s32x.bios_s = {s}\n", .{self.s32x_bios_s.slice()});
     }
 
     pub fn saveToFile(self: *const FrontendConfig, path: []const u8) !void {
@@ -580,4 +593,24 @@ test "sega cd bios paths parse and write round trip" {
     var writer2 = std.Io.Writer.fixed(&buf2);
     try empty.writeContents(&writer2);
     try std.testing.expect(std.mem.indexOf(u8, writer2.buffered(), "segacd.bios") == null);
+    try std.testing.expect(std.mem.indexOf(u8, writer2.buffered(), "s32x.bios") == null);
+}
+
+test "32x bios paths parse and write round trip" {
+    const contents =
+        "s32x.bios_g = /bios/32X_G_BIOS.BIN\n" ++
+        "S32X.BIOS_M = /bios/32X_M_BIOS.BIN\n" ++
+        "s32x.bios_s=/bios/32X_S_BIOS.BIN\n";
+    const config = try FrontendConfig.parseContents(contents);
+    try std.testing.expectEqualStrings("/bios/32X_G_BIOS.BIN", config.s32x_bios_g.slice());
+    try std.testing.expectEqualStrings("/bios/32X_M_BIOS.BIN", config.s32x_bios_m.slice());
+    try std.testing.expectEqualStrings("/bios/32X_S_BIOS.BIN", config.s32x_bios_s.slice());
+
+    var buf: [4096]u8 = undefined;
+    var writer = std.Io.Writer.fixed(&buf);
+    try config.writeContents(&writer);
+    const written = writer.buffered();
+    try std.testing.expect(std.mem.indexOf(u8, written, "s32x.bios_g = /bios/32X_G_BIOS.BIN\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, written, "s32x.bios_m = /bios/32X_M_BIOS.BIN\n") != null);
+    try std.testing.expect(std.mem.indexOf(u8, written, "s32x.bios_s = /bios/32X_S_BIOS.BIN\n") != null);
 }

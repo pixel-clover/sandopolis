@@ -4,13 +4,16 @@ const SmsMachine = @import("sms/machine.zig").SmsMachine;
 const SmsInput = @import("sms/input.zig").SmsInput;
 const system_detect = @import("system.zig");
 const rom_loader = @import("rom_loader.zig");
+const rom_paths = @import("rom_paths.zig");
 const clock = @import("clock.zig");
 const rom_metadata = @import("rom_metadata.zig");
 const sms_clock = @import("sms/clock.zig");
 const genesis_state_file = @import("state_file.zig");
 const sms_state_file = @import("sms/state_file.zig");
 const scd_state_file = @import("scd/state_file.zig");
+const s32x_state_file = @import("s32x/state_file.zig");
 const scd_bios = @import("scd/bios.zig");
+const s32x_bios = @import("s32x/bios.zig");
 const Disc = @import("scd/cdrom/reader.zig").Disc;
 const scd_board = @import("scd/board.zig");
 const PendingAudioFrames = @import("audio/timing.zig").PendingAudioFrames;
@@ -21,12 +24,13 @@ const Io = @import("input/io.zig").Io;
 const InputBindings = @import("input/mapping.zig");
 
 /// System family a save-state buffer belongs to, derived from its magic.
-pub const StateSystem = enum { genesis, sms, segacd };
+pub const StateSystem = enum { genesis, sms, segacd, s32x };
 
 const StateFormat = struct { magic: [8]u8, system: StateSystem };
 const state_formats = [_]StateFormat{
     .{ .magic = sms_state_file.magic, .system = .sms },
     .{ .magic = scd_state_file.magic, .system = .segacd },
+    .{ .magic = s32x_state_file.magic, .system = .s32x },
     .{ .magic = genesis_state_file.magic, .system = .genesis },
 };
 
@@ -48,14 +52,17 @@ pub const SystemMachine = union(enum) {
     pub const SystemType = system_detect.SystemType;
     pub const BiosSet = scd_bios.BiosSet;
     pub const BiosRegion = scd_bios.BiosRegion;
+    pub const S32xBiosSet = s32x_bios.BiosSet;
 
-    /// Options that only matter for systems needing firmware (Sega CD).
+    /// Options that only matter for systems needing firmware (Sega CD / 32X).
     /// Cartridge systems ignore them.
     pub const InitOptions = struct {
-        /// BIOS images by region; borrowed for the machine's lifetime.
+        /// Sega CD BIOS images by region; borrowed for the machine's lifetime.
         bios: ?*const BiosSet = null,
         /// Force a BIOS region instead of following the disc header.
         preferred_bios_region: ?BiosRegion = null,
+        /// Sega 32X BIOS images (G/M/S); borrowed during init (copied into board).
+        s32x_bios: ?*const S32xBiosSet = null,
     };
 
     pub const RomMetadata = Machine.RomMetadata;
@@ -78,10 +85,7 @@ pub const SystemMachine = union(enum) {
     /// Strip a trailing ".zip" extension so that state/SRAM paths resolve
     /// identically whether the ROM was loaded from a ZIP or directly.
     fn effectiveRomPath(path: []const u8) []const u8 {
-        if (path.len > 4 and std.ascii.eqlIgnoreCase(path[path.len - 4 ..], ".zip")) {
-            return path[0 .. path.len - 4];
-        }
-        return path;
+        return rom_paths.stripZipExtension(path);
     }
 
     pub fn init(allocator: std.mem.Allocator, rom_path: ?[]const u8) !SystemMachine {
@@ -123,9 +127,15 @@ pub const SystemMachine = union(enum) {
                 // return below; SmsMachine.runFrame binds lazily.
                 return .{ .sms = sms };
             }
-            // Genesis: init from extracted ROM bytes (handles ZIP transparently)
+            // Genesis or 32X: init from extracted ROM bytes (handles ZIP transparently)
             // and set source path for SRAM resolution.
-            var genesis = try Machine.initFromRomBytes(allocator, rom_data);
+            var genesis: Machine = undefined;
+            if (sys == .s32x) {
+                const s32x_bios_set = options.s32x_bios orelse return error.BiosMissing;
+                try genesis.initS32xInto(allocator, rom_data, s32x_bios_set.*);
+            } else {
+                genesis = try Machine.initFromRomBytes(allocator, rom_data);
+            }
             errdefer genesis.deinit(allocator);
             const metadata = genesis.romMetadata();
             const timing = rom_metadata.resolveTimingMode(metadata, .auto);
@@ -188,6 +198,16 @@ pub const SystemMachine = union(enum) {
                 const disc = try Disc.fromMemory(allocator, discSheetForImage(rom_bytes), &.{rom_bytes});
                 return initSegaCdFromDisc(allocator, disc, options);
             },
+            .s32x => {
+                const s32x_bios_set = options.s32x_bios orelse return error.BiosMissing;
+                var genesis = try Machine.initS32x(allocator, rom_bytes, s32x_bios_set.*);
+                const metadata = genesis.romMetadata();
+                const timing = rom_metadata.resolveTimingMode(metadata, .auto);
+                const reg = rom_metadata.resolveConsoleRegion(metadata);
+                genesis.setPalMode(timing.pal_mode);
+                genesis.setConsoleIsOverseas(reg.overseas);
+                return .{ .genesis = genesis };
+            },
         }
     }
 
@@ -198,7 +218,6 @@ pub const SystemMachine = union(enum) {
         const source_copy = try allocator.dupe(u8, path);
         machine.genesis.bus.replaceStoragePaths(allocator, null, source_copy);
         // Internal backup RAM persists next to the disc's other data files.
-        const rom_paths = @import("rom_paths.zig");
         if (rom_paths.romDataPath(allocator, path, "backup.brm")) |bram_path| {
             defer allocator.free(bram_path);
             machine.genesis.scd.?.setBackupRamPath(bram_path) catch {};
@@ -262,7 +281,7 @@ pub const SystemMachine = union(enum) {
 
     pub fn systemType(self: *const SystemMachine) SystemType {
         return switch (self.*) {
-            .genesis => |*g| if (g.isSegaCd()) .segacd else .genesis,
+            .genesis => |*g| if (g.isS32x()) .s32x else if (g.isSegaCd()) .segacd else .genesis,
             .sms => |*s| if (s.is_game_gear) .gg else if (s.is_sg1000) .sg1000 else .sms,
         };
     }
@@ -603,9 +622,14 @@ pub const SystemMachine = union(enum) {
     /// dispatch without the caller tracking the variant.
     pub fn saveStateToBuffer(self: *const SystemMachine, allocator: std.mem.Allocator) ![]u8 {
         return switch (self.*) {
-            // The Sega CD container format lands with the sub-board state;
-            // a plain Genesis state would silently drop the disc system.
-            .genesis => |*g| if (g.isSegaCd()) scd_state_file.saveToBuffer(allocator, g) else genesis_state_file.saveToBuffer(allocator, g),
+            // The Sega CD and 32X container formats carry their sub-board state;
+            // a plain Genesis state would silently drop the expansion hardware.
+            .genesis => |*g| if (g.isS32x())
+                s32x_state_file.saveToBuffer(allocator, g)
+            else if (g.isSegaCd())
+                scd_state_file.saveToBuffer(allocator, g)
+            else
+                genesis_state_file.saveToBuffer(allocator, g),
             .sms => |*s| sms_state_file.saveToBuffer(allocator, s),
         };
     }
@@ -625,6 +649,18 @@ pub const SystemMachine = union(enum) {
             try scd_state_file.loadInto(next, allocator, data);
             errdefer next.deinit(allocator);
             if (self.* == .genesis and self.genesis.isSegaCd()) adoptStableScdBoard(&self.genesis, next);
+            self.deinit(allocator);
+            self.* = .{ .genesis = undefined };
+            @memcpy(std.mem.asBytes(&self.genesis), std.mem.asBytes(next));
+            self.rebindRuntimePointers();
+            return;
+        }
+        if (target == .s32x) {
+            const next = try allocator.create(Machine);
+            defer allocator.destroy(next);
+            try s32x_state_file.loadInto(next, allocator, data);
+            errdefer next.deinit(allocator);
+            if (self.* == .genesis) adoptStableSaveRam(&self.genesis, next);
             self.deinit(allocator);
             self.* = .{ .genesis = undefined };
             @memcpy(std.mem.asBytes(&self.genesis), std.mem.asBytes(next));
@@ -719,7 +755,7 @@ pub const SystemMachine = union(enum) {
         const target = classifyStateBuffer(data) orelse return false;
         return switch (self.*) {
             .sms => target == .sms,
-            .genesis => |*g| if (g.isSegaCd()) target == .segacd else target == .genesis,
+            .genesis => |*g| if (g.isS32x()) target == .s32x else if (g.isSegaCd()) target == .segacd else target == .genesis,
         };
     }
 
@@ -1097,6 +1133,10 @@ test "classifyStateBuffer maps every known magic and rejects junk" {
     var scd_hdr: [16]u8 = @splat(0);
     @memcpy(scd_hdr[0..8], &scd_state_file.magic);
     try t.expectEqual(StateSystem.segacd, classifyStateBuffer(&scd_hdr).?);
+
+    var s32x_hdr: [16]u8 = @splat(0);
+    @memcpy(s32x_hdr[0..8], &s32x_state_file.magic);
+    try t.expectEqual(StateSystem.s32x, classifyStateBuffer(&s32x_hdr).?);
 
     try t.expect(classifyStateBuffer("junk") == null);
     try t.expect(classifyStateBuffer("SNDSXXXX........") == null);

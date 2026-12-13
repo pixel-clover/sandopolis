@@ -164,6 +164,7 @@ pub const AudioOutput = struct {
     /// Expansion stream gains in 1/256 units relative to their 16-bit input.
     pub const expansion_pcm_gain: i32 = 256;
     pub const expansion_cdda_gain: i32 = 256;
+    pub const expansion_pwm_gain: i32 = 256;
     pub const channels: usize = 2;
     pub const min_queue_budget_ms: u16 = 40;
     pub const default_queue_budget_ms: u16 = 60;
@@ -195,6 +196,7 @@ pub const AudioOutput = struct {
     /// Expansion (Sega CD) streams, resampled from their fixed rates.
     expansion_pcm: ExpansionStream = ExpansionStream.init(ExpansionStream.pcm_rate_x1000),
     expansion_cdda: ExpansionStream = ExpansionStream.init(ExpansionStream.cdda_rate_x1000),
+    expansion_pwm: ExpansionStream = ExpansionStream.init(ExpansionStream.cdda_rate_x1000),
     render_mode: RenderMode = .normal,
     psg_volume_percent: u8 = 150,
     total_overflow_events: u64 = 0,
@@ -792,8 +794,10 @@ pub const AudioOutput = struct {
             const enabled = self.render_mode == .normal or self.render_mode == .unfiltered_mix;
             self.expansion_pcm.push(ext.pcm);
             self.expansion_cdda.push(ext.cdda);
+            self.expansion_pwm.push(ext.pwm);
             self.feedExpansionStreamToBlip(&self.expansion_pcm, pending, if (enabled) expansion_pcm_gain else 0);
             self.feedExpansionStreamToBlip(&self.expansion_cdda, pending, if (enabled) expansion_cdda_gain else 0);
+            self.feedExpansionStreamToBlip(&self.expansion_pwm, pending, if (enabled) expansion_pwm_gain else 0);
         }
 
         self.blip.endFrame(pending.master_cycles);

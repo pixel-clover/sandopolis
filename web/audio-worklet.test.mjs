@@ -31,3 +31,13 @@ processor.process([], output);
 processor.port.onmessage({data: new Int16Array(2048).fill(16384)});
 processor.process([], output);
 assert.equal(output[0][0].some((sample) => sample !== 0), false, "an underrun re-enters prebuffering");
+
+globalThis.sampleRate = 16000;
+const lowRateProcessor = new Processor({processorOptions: {srcRate: 48000}});
+const lowRateOutput = [[new Float32Array(128), new Float32Array(128)]];
+lowRateProcessor.port.onmessage({data: new Int16Array(4096).fill(16384)});
+for (let i = 0; i < 40; i++) {
+    lowRateProcessor.process([], lowRateOutput);
+    assert.ok(lowRateProcessor.count >= 0, "ring buffer count never goes negative at low output sample rates");
+}
+globalThis.sampleRate = 48000;

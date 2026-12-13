@@ -61,6 +61,7 @@ class SandopolisAudioProcessor extends AudioWorkletProcessor {
         const frames = outL.length;
         const bufFrames = this.bufferSize / 2;
         const step = this.step;
+        const minSamples = (Math.ceil(step) + 1) * 2;
 
         if (!this.primed) {
             if (this.count < this.startThreshold) {
@@ -73,8 +74,8 @@ class SandopolisAudioProcessor extends AudioWorkletProcessor {
         }
 
         for (let i = 0; i < frames; i++) {
-            // Need two source frames (4 interleaved samples) ahead for linear interp.
-            if (this.count >= 4) {
+            // Need enough source frames ahead for linear interp and integer step advance.
+            if (this.count >= minSamples) {
                 const intFrame = Math.floor(this.readPos);
                 const frac = this.readPos - intFrame;
                 const idx0 = (intFrame * 2) % this.bufferSize;

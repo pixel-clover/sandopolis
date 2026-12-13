@@ -51,6 +51,9 @@ pub fn hotkeyActionDescription(action: InputBindings.HotkeyAction) []const u8 {
         .screenshot => "SCREENSHOT",
         .toggle_fullscreen => "FULLSCREEN",
         .quit => "QUIT",
+        .open_settings => "SETTINGS",
+        .toggle_debugger => "DEBUGGER",
+        .toggle_game_info => "GAME INFO",
     };
 }
 
@@ -61,6 +64,7 @@ pub fn keyboardInputFromScancode(scancode: zsdl3.Scancode) ?InputBindings.Keyboa
         .left => .left,
         .right => .right,
         .a => .a,
+        .b => .b,
         .s => .s,
         .d => .d,
         .q => .q,
@@ -68,6 +72,7 @@ pub fn keyboardInputFromScancode(scancode: zsdl3.Scancode) ?InputBindings.Keyboa
         .e => .e,
         .r => .r,
         .f => .f,
+        .g => .g,
         .h => .h,
         .i => .i,
         .j => .j,
@@ -77,11 +82,23 @@ pub fn keyboardInputFromScancode(scancode: zsdl3.Scancode) ?InputBindings.Keyboa
         .n => .n,
         .o => .o,
         .p => .p,
+        .t => .t,
         .u => .u,
+        .y => .y,
         .z => .z,
         .x => .x,
         .c => .c,
         .v => .v,
+        .@"0" => .@"0",
+        .@"1" => .@"1",
+        .@"2" => .@"2",
+        .@"3" => .@"3",
+        .@"4" => .@"4",
+        .@"5" => .@"5",
+        .@"6" => .@"6",
+        .@"7" => .@"7",
+        .@"8" => .@"8",
+        .@"9" => .@"9",
         .@"return" => .@"return",
         .tab => .tab,
         .backspace => .backspace,
@@ -134,19 +151,17 @@ test "keyboardInputFromScancode maps arrows and letters" {
     try testing.expectEqual(InputBindings.KeyboardInput.a, keyboardInputFromScancode(.a).?);
     try testing.expectEqual(InputBindings.KeyboardInput.f1, keyboardInputFromScancode(.f1).?);
     try testing.expectEqual(InputBindings.KeyboardInput.@"return", keyboardInputFromScancode(.@"return").?);
+    try testing.expectEqual(InputBindings.KeyboardInput.b, keyboardInputFromScancode(.b).?);
+    try testing.expectEqual(InputBindings.KeyboardInput.g, keyboardInputFromScancode(.g).?);
+    try testing.expectEqual(InputBindings.KeyboardInput.t, keyboardInputFromScancode(.t).?);
+    try testing.expectEqual(InputBindings.KeyboardInput.y, keyboardInputFromScancode(.y).?);
+    try testing.expectEqual(InputBindings.KeyboardInput.@"0", keyboardInputFromScancode(.@"0").?);
+    try testing.expectEqual(InputBindings.KeyboardInput.@"9", keyboardInputFromScancode(.@"9").?);
     try testing.expect(keyboardInputFromScancode(.home) == null);
 }
 
 test "hotkeyActionDescription returns non-empty strings for all actions" {
-    const actions = [_]InputBindings.HotkeyAction{
-        .toggle_help,            .toggle_pause,          .open_rom,
-        .restart_rom,            .reload_rom,            .open_keyboard_editor,
-        .toggle_performance_hud, .reset_performance_hud, .save_quick_state,
-        .load_quick_state,       .save_state_file,       .load_state_file,
-        .next_state_slot,        .record_gif,            .record_wav,
-        .screenshot,             .toggle_fullscreen,     .quit,
-    };
-    for (actions) |action| {
+    for (InputBindings.all_hotkey_actions) |action| {
         try testing.expect(hotkeyActionDescription(action).len > 0);
     }
 }

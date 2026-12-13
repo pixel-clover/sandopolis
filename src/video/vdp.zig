@@ -64,6 +64,7 @@ pub const Vdp = struct {
     regs: [32]u8,
 
     framebuffer: [framebuffer_width * max_framebuffer_height]u32,
+    last_line_is_backdrop: [framebuffer_width]bool,
 
     code: u8,
     addr: u16,
@@ -192,6 +193,11 @@ pub const Vdp = struct {
         projected_dma_start_delay_slots: u8 = 0,
     };
 
+    pub fn scanlinePixelsMut(self: *Vdp, line: u16) []u32 {
+        const start = @as(usize, line) * framebuffer_width;
+        return self.framebuffer[start .. start + framebuffer_width];
+    }
+
     pub fn init() Vdp {
         return Vdp{
             .vram = @splat(0),
@@ -199,6 +205,7 @@ pub const Vdp = struct {
             .vsram = @splat(0),
             .regs = @splat(0),
             .framebuffer = @splat(0),
+            .last_line_is_backdrop = @splat(true),
             .code = 0,
             .addr = 0,
             .pending_command = false,

@@ -23,5 +23,8 @@ mkdocs.yml
 # Locally-generated web artifacts; the Dockerfile sources these from their
 # canonical locations (build stage for wasm, src/ for fonts, docs/ for img).
 web/sandopolis.wasm
+web/THIRD-PARTY-LICENSES.txt
 web/fonts/
 web/img/
+web/profiles/
+web/*.test.mjs

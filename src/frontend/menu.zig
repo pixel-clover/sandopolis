@@ -19,12 +19,11 @@ pub const Overlay = enum {
     keyboard_editor,
     game_info,
     debugger,
-    performance_hud,
 
     /// Returns true when the active overlay should pause emulation.
     pub fn pausesEmulation(self: Overlay) bool {
         return switch (self) {
-            .none, .performance_hud => false,
+            .none => false,
             .home, .pause, .help, .settings, .save_manager, .dialog, .keyboard_editor, .game_info, .debugger => true,
         };
     }
@@ -40,7 +39,7 @@ pub const Overlay = enum {
     /// Returns true for modal overlays that should dim the game framebuffer.
     pub fn shouldDimBackdrop(self: Overlay) bool {
         return switch (self) {
-            .none, .debugger, .performance_hud => false,
+            .none, .debugger => false,
             .home, .pause, .help, .settings, .save_manager, .dialog, .keyboard_editor, .game_info => true,
         };
     }
@@ -53,6 +52,7 @@ pub const FrontendUi = struct {
     /// screen (home, pause, or none).
     parent_overlay: Overlay = .none,
     delete_confirm_pending: bool = false,
+    performance_hud_enabled: bool = false,
 
     pub fn emulationPaused(self: *const FrontendUi) bool {
         return self.overlay.pausesEmulation();
@@ -107,6 +107,17 @@ pub const FrontendUi = struct {
 
     pub fn closeGameInfo(self: *FrontendUi) void {
         if (self.overlay != .game_info) return;
+        self.overlay = self.parent_overlay;
+        self.parent_overlay = .none;
+    }
+
+    pub fn openKeyboardEditor(self: *FrontendUi) void {
+        self.parent_overlay = self.overlay;
+        self.overlay = .keyboard_editor;
+    }
+
+    pub fn closeKeyboardEditor(self: *FrontendUi) void {
+        if (self.overlay != .keyboard_editor) return;
         self.overlay = self.parent_overlay;
         self.parent_overlay = .none;
     }
@@ -407,14 +418,17 @@ test "overlay default is none" {
     try std.testing.expect(!ui.emulationPaused());
 }
 
-test "only one overlay active at a time" {
+test "performance hud flag is independent of overlay" {
     var ui = FrontendUi{};
     ui.overlay = .debugger;
+    ui.performance_hud_enabled = true;
     try std.testing.expectEqual(Overlay.debugger, ui.overlay);
+    try std.testing.expect(ui.performance_hud_enabled);
 
-    ui.overlay = .performance_hud;
-    try std.testing.expectEqual(Overlay.performance_hud, ui.overlay);
-    try std.testing.expect(ui.overlay != .debugger);
+    ui.overlay = .settings;
+    try std.testing.expect(ui.performance_hud_enabled);
+    ui.performance_hud_enabled = false;
+    try std.testing.expectEqual(Overlay.settings, ui.overlay);
 }
 
 test "emulationPaused for each overlay" {
@@ -424,11 +438,10 @@ test "emulationPaused for each overlay" {
         ui.overlay = o;
         try std.testing.expect(ui.emulationPaused());
     }
-    const non_pausing = [_]Overlay{ .none, .performance_hud };
-    for (non_pausing) |o| {
-        ui.overlay = o;
-        try std.testing.expect(!ui.emulationPaused());
-    }
+    ui.overlay = .none;
+    try std.testing.expect(!ui.emulationPaused());
+    ui.performance_hud_enabled = true;
+    try std.testing.expect(!ui.emulationPaused());
 }
 
 test "status bar shown only for pause and help" {
@@ -493,20 +506,13 @@ test "openSettings transitions overlay and clamps" {
     try std.testing.expect(settings.selected_index < SettingsMenuState.itemCount());
 }
 
-test "opening debugger closes performance hud" {
+test "openKeyboardEditor from pause returns to pause on close" {
     var ui = FrontendUi{};
-    ui.overlay = .performance_hud;
-    ui.overlay = .debugger;
-    try std.testing.expectEqual(Overlay.debugger, ui.overlay);
-    try std.testing.expect(ui.emulationPaused());
-}
-
-test "opening performance hud closes debugger" {
-    var ui = FrontendUi{};
-    ui.overlay = .debugger;
-    ui.overlay = .performance_hud;
-    try std.testing.expectEqual(Overlay.performance_hud, ui.overlay);
-    try std.testing.expect(!ui.emulationPaused());
+    ui.overlay = .pause;
+    ui.openKeyboardEditor();
+    try std.testing.expectEqual(Overlay.keyboard_editor, ui.overlay);
+    ui.closeKeyboardEditor();
+    try std.testing.expectEqual(Overlay.pause, ui.overlay);
 }
 
 test "openHelp from pause returns to pause on close" {
@@ -555,7 +561,7 @@ test "shouldDimBackdrop for each overlay" {
     for (dimming) |o| {
         try std.testing.expect(o.shouldDimBackdrop());
     }
-    const non_dimming = [_]Overlay{ .none, .debugger, .performance_hud };
+    const non_dimming = [_]Overlay{ .none, .debugger };
     for (non_dimming) |o| {
         try std.testing.expect(!o.shouldDimBackdrop());
     }

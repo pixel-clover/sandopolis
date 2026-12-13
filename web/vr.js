@@ -178,6 +178,7 @@
         helpShownAt = 0;
         helpQueued = false;
         leftStickPressPrev = false;
+        prevButtonState = {};
         if (buttonEl) buttonEl.textContent = "Enter VR";
         if (onSessionEndCallback) {
             try {

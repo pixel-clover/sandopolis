@@ -13,7 +13,7 @@
 [![Play Online](https://img.shields.io/badge/play%20online-browser-507ec6?style=flat&labelColor=282c34&logo=webassembly)](https://pixel-clover.github.io/sandopolis/)
 [![Docker](https://img.shields.io/badge/docker-ghcr.io-507ec6?style=flat&labelColor=282c34&logo=docker)](https://github.com/orgs/pixel-clover/packages/container/package/sandopolis-web)
 <br>
-[![Systems](https://img.shields.io/badge/systems-Genesis%20%7C%20Master%20System%20%7C%20Game%20Gear%20%7C%20SG--1000%20%7C%20Sega%20CD-002776?style=flat&labelColor=282c34)](https://github.com/pixel-clover/sandopolis)
+[![Systems](https://img.shields.io/badge/systems-Genesis%20%7C%20Sega%20CD%20%7C%2032X%20%7C%20Master%20System%20%7C%20Game%20Gear%20%7C%20SG--1000-002776?style=flat&labelColor=282c34)](https://github.com/pixel-clover/sandopolis)
 [![Platforms](https://img.shields.io/badge/platforms-Desktop%20%7C%20Web%20%7C%20Libretro%20%7C%20VR-44cc11?style=flat&labelColor=282c34)](https://github.com/pixel-clover/sandopolis)
 
 A portable multi-system Sega emulator
@@ -44,7 +44,7 @@ Footage of Sandopolis running a few games:
 
 ### Key Features
 
-- Accurate Sega Genesis/Mega Drive, Sega CD, Master System, Game Gear, and SG-1000 emulation
+- Accurate Sega Genesis/Mega Drive, Sega CD, 32X, Master System, Game Gear, and SG-1000 emulation
 - Very portable; can be built and run on any platform that Zig supports
 - Very configurable, including gameplay input, frontend hotkeys, and rendering settings
 - Has a permissive license that allows commercial use
@@ -104,7 +104,7 @@ If the build is successful, you can find the built binary at `zig-out/bin/`.
 
 > [!NOTE]
 > To build from source, you mainly need to have Zig and Git installed.
-> The current version of the emulator is developed and tested using Zig 0.17.0.
+> The current version of the emulator is developed and tested using Zig 0.17.
 
 #### Run the Emulator
 
@@ -115,7 +115,7 @@ sandopolis
 ```
 
 <div align="center">
-<img alt="Sandopolis Screenshot" src="docs/assets/img/main_window_v0.1.0-alpha.5.png" width="100%">
+<img alt="Sandopolis Screenshot" src="docs/assets/img/main_window_v0.1.0-alpha.11.png" width="100%">
 </div>
 
 Run `sandopolis --help` to see the list of available command-line options.
@@ -123,13 +123,13 @@ Run `sandopolis --help` to see the list of available command-line options.
 Example output:
 
 ```
-A portable multi-system Sega emulator for Genesis, Sega CD, Master System, Game Gear, and SG-1000
+A portable multi-system Sega emulator for Genesis, Sega CD, 32X, Master System, Game Gear, and SG-1000
 
 Usage:
   sandopolis [flags] [rom_file]
 
 Arguments:
-  rom_file  Path to a ROM file (.bin, .md, .smd, .gen, .sms, .gg, .sg), a .zip archive containing one, or a Sega CD disc image (.cue, .iso, .chd) (optional)
+  rom_file  Path to a ROM file (.bin, .md, .smd, .gen, .32x, .sms, .gg, .sg), a .zip archive containing one, or a Sega CD disc image (.cue, .iso, .chd) (optional)
 
 Flags:
   -h, --help            Shows help information for this command [Bool] (default: false)
@@ -154,6 +154,10 @@ Flags:
 > - For the Libretro build, place the files in the frontend's system directory.
 > - For Sandopolis web, upload the BIOS files through the `Settings` menu. You need to do it only one time normally, and the files will be kept in the
     browser you're using.
+>
+> Sega 32X ROMs (`.32x`) also need the three 32X BIOS files (`32X_G_BIOS.BIN`, `32X_M_BIOS.BIN`, and `32X_S_BIOS.BIN`). Place them in the same `bios`
+> directory (or set `s32x.bios_g`, `s32x.bios_m`, and `s32x.bios_s` in `sandopolis.cfg`), in the Libretro system directory, or upload them in the
+> browser's `Settings` menu.
 
 ---
 
@@ -180,6 +184,7 @@ This project is licensed under the MIT License (see [LICENSE](LICENSE)).
     * [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) for the monospace font used in the frontend
     * [Test ROMs](https://techdocs.exodusemulator.com/Console/SegaMegaDrive/Software.html#test-roms) for testing
     * [Libretro overlays](https://github.com/libretro/common-overlays) for the frontend overlays
+    * [DCC skill](https://github.com/habedi/dcc-skill) for the desktop and web UI color palettes
 
 #### Reference Implementations
 

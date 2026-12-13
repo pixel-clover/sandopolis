@@ -5,6 +5,7 @@ const Io = @import("input/io.zig").Io;
 const AudioOutput = @import("audio/output.zig").AudioOutput;
 const state_file = @import("state_file.zig");
 const scd_bios = @import("scd/bios.zig");
+const s32x_bios = @import("s32x/bios.zig");
 const system_detect = @import("system.zig");
 const SystemMachine = @import("system_machine.zig").SystemMachine;
 
@@ -81,6 +82,49 @@ export fn sandopolis_has_bios() bool {
     return !wasm_bios.set.isEmpty();
 }
 
+const WasmS32xBiosStorage = struct {
+    images: [3]?[]u8 = .{ null, null, null },
+    set: ?SystemMachine.S32xBiosSet = null,
+
+    fn store(self: *WasmS32xBiosStorage, slot: usize, bytes: []const u8) !void {
+        const expected_len = switch (slot) {
+            0 => s32x_bios.g_bios_size,
+            1 => s32x_bios.m_bios_size,
+            2 => s32x_bios.s_bios_size,
+            else => return error.InvalidSlot,
+        };
+        if (bytes.len != expected_len) return error.BiosWrongSize;
+        const image = try allocator.dupe(u8, bytes);
+        if (self.images[slot]) |old| allocator.free(old);
+        self.images[slot] = image;
+        if (self.images[0] != null and self.images[1] != null and self.images[2] != null) {
+            self.set = .{
+                .g_bios = self.images[0].?,
+                .m_bios = self.images[1].?,
+                .s_bios = self.images[2].?,
+            };
+        }
+    }
+
+    fn asSetPtr(self: *const WasmS32xBiosStorage) ?*const SystemMachine.S32xBiosSet {
+        return if (self.set) |*s| s else null;
+    }
+};
+
+var wasm_s32x_bios: WasmS32xBiosStorage = .{};
+
+/// Register a Sega 32X BIOS image. `slot`: 0=G (256B), 1=M (2KB), 2=S (1KB).
+export fn sandopolis_set_32x_bios(slot: u8, ptr: [*]const u8, len: usize) bool {
+    if (slot > 2) return false;
+    wasm_s32x_bios.store(slot, ptr[0..len]) catch return false;
+    return true;
+}
+
+/// True when all three Sega 32X BIOS images have been registered.
+export fn sandopolis_has_32x_bios() bool {
+    return wasm_s32x_bios.set != null;
+}
+
 fn finishWasmEmulator(machine: SystemMachine) WasmEmulator {
     var m = machine;
     if (m.asGenesis()) |g| g.reset();
@@ -133,15 +177,20 @@ fn initWasmEmulator(alloc: std.mem.Allocator, raw_bytes: []const u8, system_hint
         2 => .gg,
         3 => .sg1000,
         4 => .segacd,
+        5 => .s32x,
         else => null,
     };
-    const machine = try SystemMachine.initFromRomBytesWithOptions(alloc, raw_bytes, hint, .{ .bios = &wasm_bios.set });
+    const machine = try SystemMachine.initFromRomBytesWithOptions(alloc, raw_bytes, hint, .{
+        .bios = &wasm_bios.set,
+        .s32x_bios = wasm_s32x_bios.asSetPtr(),
+    });
     // Genesis boots through an explicit reset; SMS power-on state is the
     // init state and its runtime pointers bind lazily on the first frame.
     return finishWasmEmulator(machine);
 }
 
 export fn sandopolis_alloc(len: usize) ?[*]u8 {
+    if (len == 0) return null;
     const slice = allocator.alloc(u8, len) catch return null;
     return slice.ptr;
 }
@@ -358,6 +407,7 @@ export fn sandopolis_system_type(emu: *const WasmEmulator) u32 {
         .gg => 2,
         .sg1000 => 3,
         .segacd => 4,
+        .s32x => 5,
     };
 }
 
@@ -466,6 +516,9 @@ export fn sandopolis_button_y() u16 {
 }
 export fn sandopolis_button_z() u16 {
     return Io.Button.Z;
+}
+export fn sandopolis_button_mode() u16 {
+    return Io.Button.Mode;
 }
 
 fn makeGenesisRom(alloc: std.mem.Allocator, stack_pointer: u32, program_counter: u32, program: []const u8) ![]u8 {

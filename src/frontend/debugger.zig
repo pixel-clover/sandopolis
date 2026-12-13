@@ -176,7 +176,7 @@ pub fn render(
         .vdp => 28.0, // "MODE H40 LINE 224/224" ~ 24 chars
         .tiles => 36.0, // palette row + tile grid needs width
     };
-    const footer_cols: f32 = 36.0; // "F10 CLOSE  TAB TABS  PGUP/DN SCROLL"
+    const footer_cols: f32 = 50.0; // "[SPC] STEP [B] BRK [G] RUN [F10] CLOSE [TAB] TABS"
     const content_cols = @max(tab_cols, footer_cols);
     const panel_w_raw = content_cols * glyph_w + padding * 2;
     const panel_w = @min(panel_w_raw, vw - margin * 2);
@@ -215,6 +215,25 @@ pub fn render(
         try ui.drawText(renderer, content_x + glyph_w * 5, y, scale, mem_color, "MEM");
         try ui.drawText(renderer, content_x + glyph_w * 10, y, scale, vdp_color, "VDP");
         try ui.drawText(renderer, content_x + glyph_w * 15, y, scale, tile_color, "TILE");
+
+        const active_x = switch (state.tab) {
+            .cpu => content_x,
+            .memory => content_x + glyph_w * 5,
+            .vdp => content_x + glyph_w * 10,
+            .tiles => content_x + glyph_w * 15,
+        };
+        const active_w = switch (state.tab) {
+            .cpu, .memory, .vdp => glyph_w * 3,
+            .tiles => glyph_w * 4,
+        };
+        try zsdl3.setRenderDrawColor(renderer, ui.Colors.cyan);
+        try zsdl3.renderFillRect(renderer, .{
+            .x = active_x,
+            .y = y + line_h * 0.9,
+            .w = active_w,
+            .h = 2.0 * scale,
+        });
+        try ui.drawDivider(renderer, content_x, panel_y + padding + line_h * 1.25, content_w, ui.Colors.border_subtle);
         y += line_h * 1.5;
     }
 
@@ -224,15 +243,16 @@ pub fn render(
         .cpu => try renderCpuTab(renderer, machine, state, content_x, y, content_bottom, scale, line_h),
         .memory => try renderMemoryTab(renderer, machine, state, content_x, y, content_bottom, scale, line_h, glyph_w, content_w),
         .vdp => try renderVdpTab(renderer, machine, content_x, y, content_bottom, scale, line_h),
-        .tiles => try renderTileTab(renderer, machine, content_x, y, content_bottom, scale, line_h, glyph_w),
+        .tiles => try renderTileTab(renderer, machine, state, content_x, y, content_bottom, scale, line_h, glyph_w, content_w),
     }
 
     const footer_y = panel_y + panel_h - padding - line_h;
+    try ui.drawDivider(renderer, content_x, footer_y - 3.5 * scale, content_w, ui.Colors.border_subtle);
     const footer_text = switch (state.tab) {
-        .cpu => "[SPC] STEP [B] BRK [G] RUN [F10] CLOSE [TAB] TABS",
-        .memory => "[F10] CLOSE  [TAB] TABS  [PGUP/DN] SCROLL",
-        .vdp => "[F10] CLOSE  [TAB] TABS  [SPACE] STEP",
-        .tiles => "[F10] CLOSE  [TAB] TABS  [PGUP/DN] PAGE",
+        .cpu => "[SPC] STEP [B] BRK [G] RUN [TAB] TABS [ESC] CLOSE",
+        .memory => "[PGUP/DN] SCROLL  [TAB] TABS  [ESC] CLOSE",
+        .vdp => "[SPC] STEP  [TAB] TABS  [ESC] CLOSE",
+        .tiles => "[PGUP/DN] PAGE  [TAB] TABS  [ESC] CLOSE",
     };
     try ui.drawText(renderer, content_x, footer_y, scale, ui.Colors.text_muted, footer_text);
 }
@@ -424,12 +444,14 @@ fn renderVdpTab(
 fn renderTileTab(
     renderer: *zsdl3.Renderer,
     machine: *const Machine,
+    state: *const DebuggerState,
     x: f32,
     start_y: f32,
     max_y: f32,
     scale: f32,
     line_h: f32,
     glyph_w: f32,
+    content_w: f32,
 ) !void {
     var y = start_y;
     var buf: [64]u8 = undefined;
@@ -444,7 +466,7 @@ fn renderTileTab(
     for (0..4) |pal| {
         if (y + swatch_sz > max_y) break;
         const pal_label = std.fmt.bufPrint(&buf, "P{d}", .{pal}) catch "?";
-        try ui.drawText(renderer, x, y, scale * 0.8, ui.Colors.text_muted, pal_label);
+        try ui.drawText(renderer, x, y, scale, ui.Colors.text_muted, pal_label);
         const swatch_x_start = x + glyph_w * 3;
 
         for (0..16) |color_idx| {
@@ -469,16 +491,14 @@ fn renderTileTab(
     const tile_px: f32 = 8.0 * px_sz;
     const tile_gap = scale * 0.5;
 
-    const avail_w = @as(f32, @floatFromInt(machine.bus.vdp.screenWidth())) * scale * 1.2;
+    const avail_w = content_w;
     const cols = @max(@as(usize, 1), @as(usize, @intFromFloat(avail_w / (tile_px + tile_gap))));
     const avail_h = max_y - y;
     const rows = @max(@as(usize, 1), @as(usize, @intFromFloat(avail_h / (tile_px + tile_gap))));
-    const total_tiles = 64 * 1024 / 32; // 2048 tiles in 64KB VRAM
-    _ = total_tiles;
+    const total_tiles: usize = 64 * 1024 / 32; // 2048 tiles in 64KB VRAM
 
-    // Page offset: reuse memory_address scrolled by tile count.
-    // Each PGUP/PGDN moves 256 bytes -> 8 tiles.
-    const tile_page_offset: usize = 0; // Could be driven by state in the future.
+    // Page offset: reuse memory_address scrolled by tile count (256 bytes = 8 tiles per step).
+    const tile_page_offset: usize = ((state.memory_address & 0xFFFF) / 32) % total_tiles;
 
     for (0..rows) |tile_row| {
         const ty = y + @as(f32, @floatFromInt(tile_row)) * (tile_px + tile_gap);

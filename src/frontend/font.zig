@@ -45,6 +45,8 @@ pub const FontAtlas = struct {
 pub const Font = struct {
     info: ?stbtt.stbtt_fontinfo = null,
     atlas: ?FontAtlas = null,
+    atlas_alt: ?FontAtlas = null,
+    last_used_alt: bool = false,
     valid: bool = false,
 
     pub fn init(data: []const u8) Font {
@@ -59,9 +61,12 @@ pub const Font = struct {
 
     pub fn deinit(self: *Font) void {
         if (self.atlas) |*a| a.deinit();
-        // Null the slot so a second deinit (e.g. via UiRender.deinitFont
-        // AND the owner's defer) doesn't destroy the texture twice.
+        if (self.atlas_alt) |*a| a.deinit();
+        // Null the slots so a second deinit (e.g. via UiRender.deinitFont
+        // AND the owner's defer) doesn't destroy the textures twice.
         self.atlas = null;
+        self.atlas_alt = null;
+        self.last_used_alt = false;
     }
 
     /// Get (or rebuild) the atlas for the given pixel height. Returns null if font is not initialized.
@@ -69,12 +74,32 @@ pub const Font = struct {
         if (!self.valid or self.info == null) return null;
         const ph = std.math.clamp(pixel_height, min_pixel_height, max_pixel_height);
         if (self.atlas) |*a| {
-            if (a.pixel_height == ph) return a;
-            a.deinit();
-            self.atlas = null;
+            if (a.pixel_height == ph) {
+                self.last_used_alt = false;
+                return a;
+            }
         }
-        self.atlas = try buildAtlas(&self.info.?, renderer, ph);
-        return &self.atlas.?;
+        if (self.atlas_alt) |*a| {
+            if (a.pixel_height == ph) {
+                self.last_used_alt = true;
+                return a;
+            }
+        }
+        const use_alt = if (self.atlas == null)
+            false
+        else if (self.atlas_alt == null)
+            true
+        else
+            !self.last_used_alt;
+
+        const target = if (use_alt) &self.atlas_alt else &self.atlas;
+        if (target.*) |*old| {
+            old.deinit();
+            target.* = null;
+        }
+        target.* = try buildAtlas(&self.info.?, renderer, ph);
+        self.last_used_alt = use_alt;
+        return &target.*.?;
     }
 };
 

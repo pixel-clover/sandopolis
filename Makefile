@@ -143,7 +143,7 @@ wasm: ## Build the WebAssembly module
 web: wasm ## Build WASM and assemble the web directory for deployment
 	@echo "Assembling web deployment..."
 	cp $(BUILD_DIR)/web/sandopolis.wasm web/sandopolis.wasm
-	cp docs/assets/licenses/CHD-LICENSES.txt web/
+	cp $(BUILD_DIR)/web/THIRD-PARTY-LICENSES.txt web/
 	mkdir -p web/fonts
 	cp src/frontend/fonts/ttf/JetBrainsMono-*.ttf web/fonts/
 	mkdir -p web/img
@@ -151,7 +151,7 @@ web: wasm ## Build WASM and assemble the web directory for deployment
 
 web-serve: web ## Build and serve the web emulator locally
 	@echo "Serving Sandopolis web emulator locally"
-	cd web && python3 -m http.server 8000
+	cd web && python3 -m http.server 8085
 
 install-deps: ## Install system dependencies (for Debian-based systems)
 	@echo "Installing system dependencies..."

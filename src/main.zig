@@ -51,9 +51,23 @@ const AudioInit = struct {
 
     const playback_shadow_capacity = (AudioOutput.max_queued_bytes / @sizeOf(i16)) + 4096;
 
+    fn hasNonZeroStereoSamples(samples: []const [2]i16) bool {
+        for (samples) |frame| {
+            if (frame[0] != 0 or frame[1] != 0) return true;
+        }
+        return false;
+    }
+
+    fn expansionHasAudibleSamples(pending: PendingAudioFrames) bool {
+        const exp = pending.expansion orelse return false;
+        return hasNonZeroStereoSamples(exp.pcm) or
+            hasNonZeroStereoSamples(exp.cdda) or
+            hasNonZeroStereoSamples(exp.pwm);
+    }
+
     pub fn handlePending(self: *AudioInit, pending: PendingAudioFrames, z80: anytype, is_pal: bool, wav_recorder: ?*WavRecorder) !void {
         if (self.startupMuteActive()) {
-            const saw_audible_activity = z80.hasPendingAudibleEvents();
+            const saw_audible_activity = z80.hasPendingAudibleEvents() or expansionHasAudibleSamples(pending);
             try self.output.discardPending(pending, z80, is_pal);
             if (saw_audible_activity) {
                 // Warm up filters for several frames before unmuting.
@@ -402,6 +416,7 @@ fn openSaveManager(
     explicit_state_path: ?[]const u8,
     notifications: FrontendNotifications,
 ) void {
+    if (ui.overlay != .save_manager) ui.parent_overlay = ui.overlay;
     ui.overlay = .save_manager;
     refreshSaveManager(save_manager, allocator, machine, explicit_state_path, notifications);
 }
@@ -473,10 +488,16 @@ fn handlePauseOverlayKey(
 fn handleGameInfoKey(
     ui: *FrontendUi,
     scancode: zsdl3.Scancode,
+    hotkey_action: ?InputBindings.HotkeyAction,
     pressed: bool,
 ) bool {
     if (ui.overlay != .game_info) return false;
     if (!pressed) return true;
+
+    if (hotkey_action == .toggle_game_info) {
+        ui.closeGameInfo();
+        return true;
+    }
 
     switch (scancode) {
         .escape, .i => {
@@ -503,11 +524,17 @@ fn handleSettingsKey(
     ui_font: *ui_render.Font,
     renderer: *zsdl3.Renderer,
     scancode: zsdl3.Scancode,
+    hotkey_action: ?InputBindings.HotkeyAction,
     pressed: bool,
     notifications: FrontendNotifications,
 ) bool {
     if (ui.overlay != .settings) return false;
     if (!pressed) return true;
+
+    if (hotkey_action == .open_settings) {
+        ui.closeSettings();
+        return true;
+    }
 
     switch (scancode) {
         .escape, .tab => {
@@ -713,7 +740,7 @@ const SdlDialogFileFilter = extern struct {
 };
 
 const rom_dialog_filters = [_]SdlDialogFileFilter{
-    .{ .name = "ROM and disc files", .pattern = "bin;md;smd;gen;sms;gg;sg;zip;cue;iso;chd" },
+    .{ .name = "ROM and disc files", .pattern = "bin;md;smd;gen;32x;sms;gg;sg;zip;cue;iso;chd" },
     .{ .name = "All files", .pattern = "*" },
 };
 
@@ -757,8 +784,80 @@ const SegaCdBiosStorage = struct {
 
 var sega_cd_bios: SegaCdBiosStorage = .{};
 
+const S32xBiosStorage = struct {
+    images: [3]?[]u8 = .{ null, null, null },
+    set: ?SystemMachine.S32xBiosSet = null,
+
+    fn load(self: *S32xBiosStorage, allocator: std.mem.Allocator, frontend_config: *const FrontendConfig, config_file_path: []const u8) void {
+        const s32x_bios_mod = @import("s32x/bios.zig");
+        const expected_sizes = [_]usize{ s32x_bios_mod.g_bios_size, s32x_bios_mod.m_bios_size, s32x_bios_mod.s_bios_size };
+        const configured = [_][]const u8{
+            frontend_config.s32x_bios_g.slice(),
+            frontend_config.s32x_bios_m.slice(),
+            frontend_config.s32x_bios_s.slice(),
+        };
+        const default_aliases = [_][3][]const u8{
+            .{ "32X_G_BIOS.BIN", "32x_g_bios.bin", "bios_32x_g.bin" },
+            .{ "32X_M_BIOS.BIN", "32x_m_bios.bin", "bios_32x_m.bin" },
+            .{ "32X_S_BIOS.BIN", "32x_s_bios.bin", "bios_32x_s.bin" },
+        };
+        const slot_labels = [_][]const u8{ "G", "M", "S" };
+        const dir = std.fs.path.dirname(config_file_path) orelse ".";
+
+        for (expected_sizes, configured, default_aliases, slot_labels, 0..) |expected_len, configured_path, aliases, label, i| {
+            var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+            if (configured_path.len != 0) {
+                const bytes = platform.cwd().readFileAlloc(allocator, configured_path, expected_len * 2) catch continue;
+                if (bytes.len != expected_len) {
+                    std.debug.print("Ignoring 32X {s} BIOS {s}: unexpected size {d}\n", .{ label, configured_path, bytes.len });
+                    allocator.free(bytes);
+                    continue;
+                }
+                self.images[i] = bytes;
+                std.debug.print("Sega 32X BIOS ({s}): {s}\n", .{ label, configured_path });
+            } else {
+                for (aliases) |alias| {
+                    const path = std.fmt.bufPrint(&path_buf, "{s}{c}bios{c}{s}", .{ dir, std.fs.path.sep, std.fs.path.sep, alias }) catch continue;
+                    const bytes = platform.cwd().readFileAlloc(allocator, path, expected_len * 2) catch continue;
+                    if (bytes.len != expected_len) {
+                        allocator.free(bytes);
+                        continue;
+                    }
+                    self.images[i] = bytes;
+                    std.debug.print("Sega 32X BIOS ({s}): {s}\n", .{ label, path });
+                    break;
+                }
+            }
+        }
+        if (self.images[0] != null and self.images[1] != null and self.images[2] != null) {
+            self.set = .{
+                .g_bios = self.images[0].?,
+                .m_bios = self.images[1].?,
+                .s_bios = self.images[2].?,
+            };
+        }
+    }
+
+    fn asSetPtr(self: *const S32xBiosStorage) ?*const SystemMachine.S32xBiosSet {
+        return if (self.set) |*s| s else null;
+    }
+
+    fn deinit(self: *S32xBiosStorage, allocator: std.mem.Allocator) void {
+        for (&self.images) |*img| {
+            if (img.*) |bytes| allocator.free(bytes);
+            img.* = null;
+        }
+        self.set = null;
+    }
+};
+
+var s32x_bios: S32xBiosStorage = .{};
+
 fn desktopMachineInitOptions() SystemMachine.InitOptions {
-    return .{ .bios = &sega_cd_bios.set };
+    return .{
+        .bios = &sega_cd_bios.set,
+        .s32x_bios = s32x_bios.asSetPtr(),
+    };
 }
 
 const CliConfig = cli_module.Config;
@@ -849,11 +948,7 @@ fn configurePerformanceHud(
     core_profile_frames_remaining: *u32,
     enabled: bool,
 ) void {
-    if (enabled) {
-        ui.overlay = .performance_hud;
-    } else if (ui.overlay == .performance_hud) {
-        ui.overlay = .none;
-    }
+    ui.performance_hud_enabled = enabled;
     if (!enabled) {
         core_profile_frames_remaining.* = 0;
         return;
@@ -943,9 +1038,9 @@ fn applySettingsAction(
             } else if (delta > 0) {
                 configurePerformanceHud(ui, perf, spike_log, core_profile_frames_remaining, true);
             } else {
-                configurePerformanceHud(ui, perf, spike_log, core_profile_frames_remaining, ui.overlay != .performance_hud);
+                configurePerformanceHud(ui, perf, spike_log, core_profile_frames_remaining, !ui.performance_hud_enabled);
             }
-            if (ui.overlay == .performance_hud) {
+            if (ui.performance_hud_enabled) {
                 notifyFrontend(notifications, .info, "PERF HUD ON", .{});
             } else {
                 notifyFrontend(notifications, .info, "PERF HUD OFF", .{});
@@ -1033,7 +1128,7 @@ fn handleHomeScreenGamepadInput(
             break :blk .consumed;
         },
         .north => blk: {
-            if (pressed) ui.overlay = .help;
+            if (pressed) ui.openHelp();
             break :blk .consumed;
         },
         else => .ignored,
@@ -1637,6 +1732,26 @@ fn stopWavRecording(audio: ?*AudioInit, wav_recorder: *?WavRecorder, reason: []c
     }
 }
 
+fn applyResolvedTimingAndRegion(machine: *SystemMachine, timing_mode: TimingModeOption) void {
+    const resolved_timing = resolveTimingMode(machine.romMetadata(), timing_mode);
+    const resolved_region = resolveConsoleRegion(machine.romMetadata());
+    machine.reset();
+    if (machine.systemType() == .segacd) {
+        if (timing_mode != .auto) {
+            machine.setPalMode(resolved_timing.pal_mode);
+        }
+        const pal_desc = if (machine.palMode()) "PAL/50Hz (BIOS)" else "NTSC/60Hz (BIOS)";
+        const reg_desc = if (machine.consoleIsOverseas()) "Overseas/export (BIOS)" else "Domestic/Japan (BIOS)";
+        std.debug.print("Timing mode: {s}\n", .{if (timing_mode == .auto) pal_desc else resolved_timing.description});
+        std.debug.print("Console region: {s}\n", .{reg_desc});
+    } else {
+        machine.setPalMode(resolved_timing.pal_mode);
+        machine.setConsoleIsOverseas(resolved_region.overseas);
+        std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
+        std.debug.print("Console region: {s}\n", .{resolved_region.description});
+    }
+}
+
 fn loadRomIntoMachine(
     allocator: std.mem.Allocator,
     machine: *SystemMachine,
@@ -1650,23 +1765,17 @@ fn loadRomIntoMachine(
     notifications: FrontendNotifications,
 ) !void {
     try machine.flushPersistentStorage();
-    var next_machine = SystemMachine.initWithOptions(allocator, rom_path, .{ .bios = &sega_cd_bios.set }) catch |err| {
+    var next_machine = SystemMachine.initWithOptions(allocator, rom_path, desktopMachineInitOptions()) catch |err| {
         if (err == error.BiosMissing) {
-            notifyFrontend(notifications, .failure, "SEGA CD BIOS MISSING: SET segacd.bios_us IN CONFIG", .{});
+            notifyFrontend(notifications, .failure, "BIOS MISSING: CHECK bios/ OR CONFIG FILE", .{});
         }
         return err;
     };
     errdefer next_machine.deinit(allocator);
 
     logLoadedRomMetadata(&next_machine, rom_path);
-    const resolved_timing = resolveTimingMode(next_machine.romMetadata(), timing_mode);
-    const resolved_region = resolveConsoleRegion(next_machine.romMetadata());
-    next_machine.reset();
-    next_machine.setPalMode(resolved_timing.pal_mode);
-    next_machine.setConsoleIsOverseas(resolved_region.overseas);
+    applyResolvedTimingAndRegion(&next_machine, timing_mode);
     next_machine.applyControllerTypes(input_bindings);
-    std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
-    std.debug.print("Console region: {s}\n", .{resolved_region.description});
     std.debug.print("CPU Reset complete.\n", .{});
     next_machine.debugDump();
 
@@ -1726,15 +1835,9 @@ fn hardResetCurrentMachine(
         resetAudioOutput(a, null);
     }
 
-    const resolved_timing = resolveTimingMode(machine.romMetadata(), timing_mode);
-    const resolved_region = resolveConsoleRegion(machine.romMetadata());
-    machine.reset();
-    machine.setPalMode(resolved_timing.pal_mode);
-    machine.setConsoleIsOverseas(resolved_region.overseas);
+    applyResolvedTimingAndRegion(machine, timing_mode);
     machine.applyControllerTypes(input_bindings);
     frame_counter.* = 0;
-    std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
-    std.debug.print("Console region: {s}\n", .{resolved_region.description});
     std.debug.print("CPU Hard Reset complete.\n", .{});
     machine.debugDump();
     notifyFrontend(notifications, .info, "HARD RESET COMPLETE", .{});
@@ -1798,9 +1901,10 @@ fn handleBindingEditorKey(
 ) bool {
     if (ui.overlay != .keyboard_editor) {
         if (!pressed) return false;
+        if (ui.overlay != .none and ui.overlay != .pause and ui.overlay != .home) return false;
         const binding = hotkey_binding orelse return false;
         if (bindings.hotkeyForBinding(binding) != .open_keyboard_editor) return false;
-        ui.overlay = .keyboard_editor;
+        ui.openKeyboardEditor();
         editor.open();
         machine.releaseKeyboardBindings(bindings);
         return true;
@@ -1836,14 +1940,14 @@ fn handleBindingEditorKey(
     }
 
     if (scancode == .escape) {
-        ui.overlay = .none;
+        ui.closeKeyboardEditor();
         editor.close();
         unified_config.save(frontend_cfg, bindings, unified_cfg_path) catch {};
         return true;
     }
     if (hotkey_binding) |binding| {
         if (bindings.hotkeyForBinding(binding) == .open_keyboard_editor) {
-            ui.overlay = .none;
+            ui.closeKeyboardEditor();
             editor.close();
             unified_config.save(frontend_cfg, bindings, unified_cfg_path) catch {};
             return true;
@@ -1939,7 +2043,11 @@ fn syncFrontendAfterPersistentStateLoad(
     machine: *const SystemMachine,
 ) void {
     if (machine.sourcePath()) |source_path| {
-        current_rom_path.set(source_path);
+        if (current_rom_path.len == 0 or
+            !std.mem.eql(u8, rom_paths.stripZipExtension(current_rom_path.slice()), source_path))
+        {
+            current_rom_path.set(source_path);
+        }
     } else {
         current_rom_path.* = .{};
     }
@@ -2213,7 +2321,7 @@ fn renderSaveManagerPreview(
     try renderOverlayPanel(
         renderer,
         frame,
-        .{ .r = 0x08, .g = 0x0E, .b = 0x13, .a = 0xF0 },
+        UiColors.panel_preview,
         UiColors.blue,
         scale,
     );
@@ -2281,7 +2389,7 @@ fn renderSaveManagerOverlay(
 ) !void {
     const title = "SAVE MANAGER";
     const controls_a = "(DPAD) OR (LB) (RB) SLOT  (A) LOAD  (X) SAVE";
-    const controls_b = "(B) CLOSE  (Y) DELETE  [F8] [F9] [DEL] ALSO WORK";
+    const controls_b = "(B) CLOSE  (Y) DELETE  [F7] [F8] [F9] [DEL] ALSO WORK";
     const scale = overlayScale(viewport);
     const padding = 12.0 * scale;
     const summary_height = 9.0 * scale;
@@ -2342,7 +2450,7 @@ fn renderSaveManagerOverlay(
     }
 
     const row_height = summary_height + path_height + row_gap;
-    const header_height = 13.0 * scale + summary_height * 2.0 + row_gap;
+    const header_height = 17.0 * scale + summary_height * 2.0 + row_gap;
     const list_height = row_height * @as(f32, @floatFromInt(save_manager_slot_count));
     const content_height = if (show_preview) blk: {
         const preview_block_height = summary_height + row_gap + preview_frame_height + row_gap + path_height * 2.0;
@@ -2372,7 +2480,7 @@ fn renderSaveManagerOverlay(
         panel.x + (panel.w - overlayTextWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        UiColors.orange,
+        UiColors.gold,
         title,
     );
 
@@ -2381,12 +2489,21 @@ fn renderSaveManagerOverlay(
     try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_a);
     y += summary_height;
     try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_b);
+    try ui_render.drawDivider(renderer, text_x, panel.y + padding + header_height - 5.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
     y = panel.y + padding + header_height;
 
     for (summary_lines, path_lines, 0..) |summary_line, path_line, slot_index| {
         const selected = slot_index + 1 == StateFile.normalizePersistentStateSlot(persistent_state_slot);
+        if (selected) {
+            try ui_render.drawSelectionRow(renderer, .{
+                .x = text_x - 4.0 * scale,
+                .y = y - 2.0 * scale,
+                .w = list_width + 8.0 * scale,
+                .h = summary_height + path_height + 2.0 * scale,
+            }, frame_number, scale);
+        }
         const summary_color = if (selected)
-            UiAnimation.pulseColor(UiColors.orange, frame_number, 0.75, 1.0)
+            UiAnimation.pulseColor(UiColors.gold, frame_number, 0.8, 1.0)
         else
             UiColors.text_primary;
         try drawOverlayText(
@@ -2399,7 +2516,7 @@ fn renderSaveManagerOverlay(
         );
         y += summary_height;
         const path_color = if (selected)
-            UiAnimation.pulseColor(UiColors.gold, frame_number, 0.8, 1.0)
+            UiAnimation.pulseColor(UiColors.text_selected, frame_number, 0.8, 1.0)
         else
             UiColors.text_muted;
         try drawOverlayText(
@@ -2415,6 +2532,13 @@ fn renderSaveManagerOverlay(
 
     if (show_preview) {
         const preview_x = text_x + list_width + preview_gap;
+        try ui_render.drawVerticalDivider(
+            renderer,
+            text_x + list_width + preview_gap * 0.5,
+            panel.y + padding + header_height,
+            content_height,
+            UiColors.border_subtle,
+        );
         var preview_y = panel.y + padding + header_height;
         try drawOverlayText(
             renderer,
@@ -2449,7 +2573,7 @@ fn renderSaveManagerOverlay(
             preview_x + (preview_width_required - overlayTextWidth(preview_name, scale)) * 0.5,
             preview_y,
             scale,
-            UiColors.orange,
+            UiColors.gold,
             preview_name,
         );
     }
@@ -2506,7 +2630,7 @@ fn renderGameInfoOverlay(
     const stw: f32 = @floatFromInt(viewport.w);
     const sth: f32 = @floatFromInt(viewport.h);
     const panel_w = @min(max_width + padding * 2.0, stw);
-    const panel_h = @min(padding * 2.0 + 7.0 * scale + 5.0 * scale + line_height * total_rows, sth);
+    const panel_h = @min(padding * 2.0 + 7.0 * scale + 13.0 * scale + line_height * total_rows, sth);
     const panel = zsdl3.FRect{
         .x = @max(0.0, (stw - panel_w) * 0.5),
         .y = @max(0.0, (sth - panel_h) * 0.5),
@@ -2523,20 +2647,23 @@ fn renderGameInfoOverlay(
         panel.x + (panel.w - overlayTextWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        UiColors.orange,
+        UiColors.gold,
         title,
     );
 
     const text_x = panel.x + padding;
-    var y = panel.y + padding + 14.0 * scale;
+    try ui_render.drawDivider(renderer, text_x, panel.y + padding + 12.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
+    var y = panel.y + padding + 17.0 * scale;
 
     for (lines[0..line_count]) |line| {
         try drawOverlayText(renderer, text_x, y, scale, value_color, line);
         y += line_height;
     }
 
-    y += line_height * 0.5;
-    try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, footer);
+    y += 4.0 * scale;
+    try ui_render.drawDivider(renderer, text_x, y, panel.w - padding * 2.0, UiColors.border_subtle);
+    y += 5.0 * scale;
+    try drawOverlayText(renderer, panel.x + (panel.w - overlayTextWidth(footer, scale)) * 0.5, y, scale, UiColors.text_muted, footer);
 }
 
 fn renderSettingsOverlay(
@@ -2545,21 +2672,26 @@ fn renderSettingsOverlay(
     ui: *const FrontendUi,
     settings: *const SettingsMenuState,
     frontend_config: *const FrontendConfig,
+    bindings: *const InputBindings.Bindings,
     machine: *const SystemMachine,
     window: *zsdl3.Window,
     audio_enabled: bool,
     current_audio_mode: AudioOutput.RenderMode,
     config_path: []const u8,
+    frame_number: u64,
 ) !void {
     const title = "SETTINGS";
     const controls_a = "[UP] [DOWN] MOVE  [LEFT] [RIGHT] ADJUST";
     const controls_b = "[ENTER] APPLY  [ESC] BACK  (B) CLOSE";
     const heading_video = "VIDEO";
     const heading_audio = "AUDIO";
+    const heading_input = "INPUT";
     const heading_system = "SYSTEM";
+    const heading_ui = "UI";
     const scale = overlayScale(viewport);
-    const padding = 12.0 * scale;
-    const line_height = 10.0 * scale;
+    const padding = 14.0 * scale;
+    const line_height = 11.0 * scale;
+    const column_gap = 22.0 * scale;
 
     var action_buffers: [settings_menu_actions.len][96]u8 = undefined;
     var action_lines: [settings_menu_actions.len][]const u8 = undefined;
@@ -2573,8 +2705,8 @@ fn renderSettingsOverlay(
             fullscreenEnabled(window),
             current_audio_mode,
             frontend_config.psg_volume,
-            if (machine.genesisIoConst()) |io| io.controller_types else .{ .three_button, .three_button },
-            ui.overlay == .performance_hud,
+            bindings.controller_types,
+            ui.performance_hud_enabled,
             frontend_config.font_face,
         );
     }
@@ -2589,26 +2721,59 @@ fn renderSettingsOverlay(
     const timing_line = if (machine.palMode()) "TIMING PAL 50HZ" else "TIMING NTSC 60HZ";
     const region_line = if (machine.consoleIsOverseas()) "REGION OVERSEAS" else "REGION DOMESTIC";
 
-    var path_display_buf: [64]u8 = undefined;
-    const config_display = if (config_path.len > 56) blk: {
-        const tail = config_path[config_path.len - 53 ..];
+    var path_display_buf: [40]u8 = undefined;
+    const config_display = if (config_path.len > 36) blk: {
+        const tail = config_path[config_path.len - 33 ..];
         break :blk std.fmt.bufPrint(&path_display_buf, "...{s}", .{tail}) catch config_path;
     } else config_path;
 
-    var max_width = overlayTextWidth(title, scale);
+    const hint = settingsActionHint(settings.currentAction());
+
+    var left_width = overlayTextWidth(heading_video, scale);
+    for ([_][]const u8{
+        heading_audio,
+        heading_ui,
+        action_lines[0],
+        action_lines[1],
+        action_lines[2],
+        renderer_line,
+        action_lines[3],
+        action_lines[4],
+        audio_output_line,
+        action_lines[8],
+    }) |line| {
+        left_width = @max(left_width, overlayTextWidth(line, scale));
+    }
+
+    var right_width = overlayTextWidth(heading_input, scale);
+    for ([_][]const u8{
+        heading_system,
+        action_lines[5],
+        action_lines[6],
+        action_lines[7],
+        timing_line,
+        region_line,
+        config_display,
+        action_lines[9],
+    }) |line| {
+        right_width = @max(right_width, overlayTextWidth(line, scale));
+    }
+
+    var max_width = left_width + column_gap + right_width;
+    max_width = @max(max_width, overlayTextWidth(title, scale));
     max_width = @max(max_width, overlayTextWidth(controls_a, scale));
     max_width = @max(max_width, overlayTextWidth(controls_b, scale));
-    for (action_lines) |line| max_width = @max(max_width, overlayTextWidth(line, scale));
-    for ([_][]const u8{ heading_video, heading_audio, heading_system, renderer_line, audio_output_line, timing_line, region_line, config_display }) |line| {
-        max_width = @max(max_width, overlayTextWidth(line, scale));
-    }
-    max_width = @max(max_width, overlayTextWidth(settingsActionHint(settings.currentAction()), scale));
+    max_width = @max(max_width, overlayTextWidth(hint, scale));
 
-    const body_lines: f32 = 29.0;
+    const header_height = 38.0 * scale;
+    const content_lines: f32 = 13.0;
+    const content_height = line_height * content_lines;
+    const footer_height = 18.0 * scale;
+
     const stw: f32 = @floatFromInt(viewport.w);
     const sth: f32 = @floatFromInt(viewport.h);
     const settings_w = @min(max_width + padding * 2.0, stw);
-    const settings_h = @min(padding * 2.0 + 12.0 * scale + line_height * body_lines, sth);
+    const settings_h = @min(padding * 2.0 + header_height + content_height + footer_height, sth);
     const panel = zsdl3.FRect{
         .x = @max(0.0, (stw - settings_w) * 0.5),
         .y = @max(0.0, (sth - settings_h) * 0.5),
@@ -2631,77 +2796,123 @@ fn renderSettingsOverlay(
         panel.x + (panel.w - overlayTextWidth(title, scale)) * 0.5,
         panel.y + padding,
         scale,
-        UiColors.orange,
+        UiColors.gold,
         title,
     );
+    try drawOverlayText(
+        renderer,
+        panel.x + (panel.w - overlayTextWidth(controls_a, scale)) * 0.5,
+        panel.y + padding + 11.0 * scale,
+        scale,
+        UiColors.text_muted,
+        controls_a,
+    );
+    try drawOverlayText(
+        renderer,
+        panel.x + (panel.w - overlayTextWidth(controls_b, scale)) * 0.5,
+        panel.y + padding + 21.0 * scale,
+        scale,
+        UiColors.text_muted,
+        controls_b,
+    );
 
-    const text_x = panel.x + padding;
-    var y = panel.y + padding + 12.0 * scale;
-    try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_a);
-    y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, controls_b);
-    y += line_height;
+    const left_x = panel.x + padding;
+    const right_x = left_x + left_width + column_gap;
+    const content_y = panel.y + padding + header_height;
+    try ui_render.drawDivider(renderer, left_x, content_y - 5.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
+    try ui_render.drawVerticalDivider(renderer, left_x + left_width + column_gap * 0.5, content_y, content_height, UiColors.border_subtle);
 
     const heading_color = UiColors.cyan;
     const info_color = UiColors.text_muted;
     const selected_color = UiColors.text_selected;
     const normal_color = UiColors.text_primary;
-
-    const actionColor = struct {
-        fn f(cur: SettingsMenuAction, target: SettingsMenuAction, sel: zsdl3.Color, norm: zsdl3.Color) zsdl3.Color {
-            return if (cur == target) sel else norm;
-        }
-    }.f;
     const cur = settings.currentAction();
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, heading_video);
+    const drawActionRow = struct {
+        fn f(
+            r: *zsdl3.Renderer,
+            x: f32,
+            row_y: f32,
+            col_w: f32,
+            row_h: f32,
+            sc: f32,
+            fn_num: u64,
+            cur_act: SettingsMenuAction,
+            target: SettingsMenuAction,
+            sel_col: zsdl3.Color,
+            norm_col: zsdl3.Color,
+            line: []const u8,
+        ) !void {
+            const is_sel = cur_act == target;
+            if (is_sel) {
+                try ui_render.drawSelectionRow(r, .{
+                    .x = x - 4.0 * sc,
+                    .y = row_y - 1.5 * sc,
+                    .w = col_w + 8.0 * sc,
+                    .h = row_h - 1.0 * sc,
+                }, fn_num, sc);
+            }
+            try drawOverlayText(r, x, row_y, sc, if (is_sel) sel_col else norm_col, line);
+        }
+    }.f;
+
+    // Left column: VIDEO, AUDIO, UI
+    var y = content_y;
+    try drawOverlayText(renderer, left_x, y, scale, heading_color, heading_video);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .video_aspect_mode, selected_color, normal_color), action_lines[0]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .video_aspect_mode, selected_color, normal_color, action_lines[0]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .video_scale_mode, selected_color, normal_color), action_lines[1]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .video_scale_mode, selected_color, normal_color, action_lines[1]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .fullscreen, selected_color, normal_color), action_lines[2]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .fullscreen, selected_color, normal_color, action_lines[2]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, renderer_line);
+    try drawOverlayText(renderer, left_x, y, scale, info_color, renderer_line);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, heading_audio);
+    try drawOverlayText(renderer, left_x, y, scale, heading_color, heading_audio);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .audio_render_mode, selected_color, normal_color), action_lines[3]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .audio_render_mode, selected_color, normal_color, action_lines[3]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .psg_volume, selected_color, normal_color), action_lines[4]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .psg_volume, selected_color, normal_color, action_lines[4]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, audio_output_line);
+    try drawOverlayText(renderer, left_x, y, scale, info_color, audio_output_line);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, "INPUT");
+    try drawOverlayText(renderer, left_x, y, scale, heading_color, heading_ui);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .controller_p1_type, selected_color, normal_color), action_lines[5]);
+    try drawActionRow(renderer, left_x, y, left_width, line_height, scale, frame_number, cur, .font_face, selected_color, normal_color, action_lines[8]);
+
+    // Right column: INPUT, SYSTEM, CLOSE
+    y = content_y;
+    try drawOverlayText(renderer, right_x, y, scale, heading_color, heading_input);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .controller_p2_type, selected_color, normal_color), action_lines[6]);
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .controller_p1_type, selected_color, normal_color, action_lines[5]);
+    y += line_height;
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .controller_p2_type, selected_color, normal_color, action_lines[6]);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, heading_system);
+    try drawOverlayText(renderer, right_x, y, scale, heading_color, heading_system);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .performance_hud, selected_color, normal_color), action_lines[7]);
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .performance_hud, selected_color, normal_color, action_lines[7]);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, timing_line);
+    try drawOverlayText(renderer, right_x, y, scale, info_color, timing_line);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, region_line);
+    try drawOverlayText(renderer, right_x, y, scale, info_color, region_line);
     y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, info_color, config_display);
+    try drawOverlayText(renderer, right_x, y, scale, info_color, config_display);
     y += line_height * 2.0;
 
-    try drawOverlayText(renderer, text_x, y, scale, heading_color, "UI");
-    y += line_height;
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .font_face, selected_color, normal_color), action_lines[8]);
-    y += line_height * 2.0;
+    try drawActionRow(renderer, right_x, y, right_width, line_height, scale, frame_number, cur, .close, selected_color, normal_color, action_lines[9]);
 
-    try drawOverlayText(renderer, text_x, y, scale, actionColor(cur, .close, selected_color, normal_color), action_lines[9]);
-    y += line_height * 2.0;
-
-    const hint = settingsActionHint(cur);
-    try drawOverlayText(renderer, text_x, y, scale, info_color, hint);
+    try ui_render.drawDivider(renderer, left_x, panel.y + panel.h - padding - 12.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
+    try drawOverlayText(
+        renderer,
+        panel.x + (panel.w - overlayTextWidth(hint, scale)) * 0.5,
+        panel.y + panel.h - padding - 7.0 * scale,
+        scale,
+        info_color,
+        hint,
+    );
 }
 
 fn renderFrontendOverlay(
@@ -2741,11 +2952,11 @@ fn renderFrontendOverlay(
         try renderStatusBar(renderer, viewport, rom_name, persistent_state_slot, machine.palMode());
     }
     switch (ui.overlay) {
-        .none, .debugger, .performance_hud => {},
+        .none, .debugger => {},
         .game_info => try renderGameInfoOverlay(renderer, viewport, machine),
         .dialog => try renderDialogOverlay(renderer, viewport),
         .keyboard_editor => try renderKeyboardEditorOverlay(renderer, viewport, editor, bindings, frontend_frame_number, config_path),
-        .settings => try renderSettingsOverlay(renderer, viewport, ui, settings, frontend_config, machine, window, audio_enabled, current_audio_mode, config_path),
+        .settings => try renderSettingsOverlay(renderer, viewport, ui, settings, frontend_config, bindings, machine, window, audio_enabled, current_audio_mode, config_path, frontend_frame_number),
         .save_manager => try renderSaveManagerOverlay(renderer, viewport, save_manager, persistent_state_slot, frontend_frame_number),
         .help => try renderHelpOverlay(renderer, viewport, bindings, persistent_state_slot),
         .home => try renderHomeOverlay(renderer, viewport, home_menu, frontend_config, frontend_frame_number),
@@ -2754,6 +2965,12 @@ fn renderFrontendOverlay(
     if (show_toast) {
         try renderToastOverlay(renderer, viewport, toast, frontend_frame_number);
     }
+}
+
+fn windowTitle(comptime tagged_release: bool) [:0]const u8 {
+    const title = "Sandopolis Emulator (" ++ build_options.version;
+    if (tagged_release) return title ++ ")";
+    return title ++ "; " ++ build_options.git_branch ++ "@" ++ build_options.git_hash ++ ")";
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -2784,7 +3001,7 @@ pub fn main(init: std.process.Init) !void {
     defer zsdl3.quit();
 
     const window = try zsdl3.Window.create(
-        "Sandopolis Emulator (" ++ build_options.version ++ "; " ++ build_options.git_branch ++ "@" ++ build_options.git_hash ++ ")",
+        windowTitle(build_options.tagged_release),
         800,
         600,
         .{ .resizable = true },
@@ -2879,6 +3096,8 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("Config: {s}\n", .{config_file_path});
     sega_cd_bios.load(allocator, &frontend_config, config_file_path);
     defer sega_cd_bios.deinit(allocator);
+    s32x_bios.load(allocator, &frontend_config, config_file_path);
+    defer s32x_bios.deinit(allocator);
 
     platform.cwd().access(config_file_path, .{}) catch |err| switch (err) {
         error.FileNotFound => {
@@ -2933,13 +3152,7 @@ pub fn main(init: std.process.Init) !void {
         logLoadedRomMetadata(&machine, rom_path.?);
     }
 
-    const resolved_timing = resolveTimingMode(machine.romMetadata(), cli.timing_mode);
-    const resolved_region = resolveConsoleRegion(machine.romMetadata());
-    machine.reset();
-    machine.setPalMode(resolved_timing.pal_mode);
-    machine.setConsoleIsOverseas(resolved_region.overseas);
-    std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
-    std.debug.print("Console region: {s}\n", .{resolved_region.description});
+    applyResolvedTimingAndRegion(&machine, cli.timing_mode);
     std.debug.print("CPU Reset complete.\n", .{});
     machine.debugDump();
     var current_rom_path = DialogPathCopy{};
@@ -3015,8 +3228,9 @@ pub fn main(init: std.process.Init) !void {
                                     .dpad_down => binding_editor.move(1),
                                     .south => binding_editor.beginCapture(),
                                     .east, .back => {
-                                        frontend_ui.overlay = .none;
+                                        frontend_ui.closeKeyboardEditor();
                                         binding_editor.close();
+                                        unified_config.save(&frontend_config, &input_bindings, config_file_path) catch {};
                                     },
                                     else => {},
                                 }
@@ -3030,7 +3244,7 @@ pub fn main(init: std.process.Init) !void {
                             .toast = &frontend_toast,
                             .frame_number = frontend_frame_counter,
                         };
-                        const explicit_state_path = if (current_rom_path.len != 0) current_rom_path.slice() else null;
+                        const explicit_state_path: ?[]const u8 = null;
                         switch (dispatchFrontendGamepadCommand(
                             handleFrontendGamepadInput(
                                 &frontend_ui,
@@ -3170,7 +3384,7 @@ pub fn main(init: std.process.Init) !void {
                             .toast = &frontend_toast,
                             .frame_number = frontend_frame_counter,
                         };
-                        const explicit_state_path = if (current_rom_path.len != 0) current_rom_path.slice() else null;
+                        const explicit_state_path: ?[]const u8 = null;
                         switch (dispatchFrontendGamepadCommand(
                             handleFrontendGamepadInput(
                                 &frontend_ui,
@@ -3371,7 +3585,7 @@ pub fn main(init: std.process.Init) !void {
                     const keyboard_state = zsdl3.getKeyboardState();
                     const hotkey_binding = hotkeyBindingFromScancode(scancode, keyboard_state);
                     const hotkey_action = if (hotkey_binding) |binding| input_bindings.hotkeyForBinding(binding) else null;
-                    if (pressed and (hotkey_action != null or scancode == .f10) and !shouldTriggerHotkey(pressed, event.key.repeat)) continue;
+                    if (pressed and hotkey_action != null and !shouldTriggerHotkey(pressed, event.key.repeat)) continue;
                     const explicit_state_path = if (current_rom_path.len != 0) current_rom_path.slice() else null;
                     if (handleSettingsKey(
                         &frontend_ui,
@@ -3389,6 +3603,7 @@ pub fn main(init: std.process.Init) !void {
                         &ui_font,
                         renderer,
                         scancode,
+                        hotkey_action,
                         pressed,
                         .{ .toast = &frontend_toast, .frame_number = frontend_frame_counter },
                     )) {
@@ -3413,7 +3628,7 @@ pub fn main(init: std.process.Init) !void {
                     )) {
                         continue;
                     }
-                    if (handleGameInfoKey(&frontend_ui, scancode, pressed)) {
+                    if (handleGameInfoKey(&frontend_ui, scancode, hotkey_action, pressed)) {
                         continue;
                     }
                     if (handlePauseOverlayKey(
@@ -3466,18 +3681,30 @@ pub fn main(init: std.process.Init) !void {
                         .handled => continue,
                         .unhandled => {},
                     }
-                    if (pressed and scancode == .f10) {
+                    if (pressed and hotkey_action == .toggle_debugger) {
+                        if (frontend_ui.overlay == .dialog or frontend_ui.overlay == .home) continue;
                         if (frontend_ui.overlay == .debugger) {
                             debugger_state.active = false;
+                            debugger_state.stopRunning();
                             frontend_ui.overlay = .none;
-                        } else {
-                            debugger_state.active = true;
-                            frontend_ui.overlay = .debugger;
+                        } else if (frontend_ui.overlay == .none or frontend_ui.overlay == .pause) {
+                            if (machine.asGenesisConst() == null) {
+                                notifyFrontend(.{ .toast = &frontend_toast, .frame_number = frontend_frame_counter }, .failure, "DEBUGGER REQUIRES GENESIS", .{});
+                            } else {
+                                debugger_state.active = true;
+                                frontend_ui.overlay = .debugger;
+                            }
                         }
                         continue;
                     }
                     if (pressed and frontend_ui.overlay == .debugger and debugger_state.active) {
                         const consumed = switch (scancode) {
+                            .escape => blk: {
+                                debugger_state.active = false;
+                                debugger_state.stopRunning();
+                                frontend_ui.overlay = .none;
+                                break :blk true;
+                            },
                             .space => blk: {
                                 debugger_state.stepOnce();
                                 break :blk true;
@@ -3509,6 +3736,12 @@ pub fn main(init: std.process.Init) !void {
 
                     if (pressed) {
                         if (hotkey_action) |action| {
+                            if (frontend_ui.overlay == .dialog and action != .quit and action != .toggle_fullscreen) {
+                                continue;
+                            }
+                            if (frontend_ui.overlay == .home and (action == .save_quick_state or action == .save_state_file or action == .reload_rom)) {
+                                continue;
+                            }
                             const notifications = FrontendNotifications{
                                 .toast = &frontend_toast,
                                 .frame_number = frontend_frame_counter,
@@ -3564,7 +3797,7 @@ pub fn main(init: std.process.Init) !void {
                                     if (frontend_ui.overlay != .home) {
                                         if (frontend_ui.overlay == .pause) {
                                             frontend_ui.resumeGame();
-                                        } else if (frontend_ui.overlay == .none or frontend_ui.overlay == .performance_hud) {
+                                        } else if (frontend_ui.overlay == .none) {
                                             frontend_ui.overlay = .pause;
                                             if (audio) |*a| {
                                                 // Record what was actually played, then drop the
@@ -3611,7 +3844,7 @@ pub fn main(init: std.process.Init) !void {
                                         &performance_hud,
                                         &performance_spike_log,
                                         &core_profile_frames_remaining,
-                                        frontend_ui.overlay != .performance_hud,
+                                        !frontend_ui.performance_hud_enabled,
                                     );
                                 },
                                 .reset_performance_hud => {
@@ -3702,8 +3935,19 @@ pub fn main(init: std.process.Init) !void {
                                 .toggle_fullscreen => {
                                     setFullscreenEnabled(window, !fullscreenEnabled(window), notifications);
                                 },
+                                .open_settings => {
+                                    if (frontend_ui.overlay == .none or frontend_ui.overlay == .pause or frontend_ui.overlay == .home) {
+                                        frontend_ui.openSettings(&settings_menu);
+                                    }
+                                },
+                                .toggle_game_info => {
+                                    if (frontend_ui.overlay == .none or frontend_ui.overlay == .pause) {
+                                        frontend_ui.openGameInfo();
+                                    }
+                                },
                                 .quit => break :mainLoop,
                                 .open_keyboard_editor,
+                                .toggle_debugger,
                                 .save_quick_state,
                                 .load_quick_state,
                                 .save_state_file,
@@ -3751,6 +3995,7 @@ pub fn main(init: std.process.Init) !void {
                 );
             },
             .selected => |path| {
+                const return_overlay = frontend_ui.parent_overlay;
                 frontend_ui.overlay = .none;
                 frontend_ui.parent_overlay = .none;
                 loadRomIntoMachine(
@@ -3772,6 +4017,7 @@ pub fn main(init: std.process.Init) !void {
                         "FAILED TO LOAD {s}",
                         .{std.fs.path.basename(path.slice())},
                     );
+                    frontend_ui.overlay = return_overlay;
                     continue;
                 };
                 current_rom_path = path;
@@ -3796,14 +4042,13 @@ pub fn main(init: std.process.Init) !void {
         const emulation_paused = frontend_ui.emulationPaused();
         var frame_phases = PerformanceFramePhases{};
         var core_counters = CoreFrameCounters{};
-        var target_frame_ns: ?u64 = null;
-        const sample_core_counters = shouldSampleCoreCounters(frontend_ui.overlay == .performance_hud, frame_counter, core_profile_frames_remaining);
+        const sys = machine.systemType();
+        const target_frame_ns: ?u64 = if (sys == .sms or sys == .gg or sys == .sg1000)
+            smsFrameDurationNs(machine.palMode())
+        else
+            frameDurationNs(machine.palMode(), machine.frameMasterCycles());
+        const sample_core_counters = shouldSampleCoreCounters(frontend_ui.performance_hud_enabled, frame_counter, core_profile_frames_remaining);
         if (!emulation_paused) {
-            const sys = machine.systemType();
-            target_frame_ns = if (sys == .sms or sys == .gg or sys == .sg1000)
-                smsFrameDurationNs(machine.palMode())
-            else
-                frameDurationNs(machine.palMode(), machine.frameMasterCycles());
             const emulation_start = platform.Instant.now() catch frame_timer;
             if (sample_core_counters) {
                 machine.runFrameProfiled(&core_counters);
@@ -3811,7 +4056,7 @@ pub fn main(init: std.process.Init) !void {
                 machine.runFrame();
             }
             frame_phases.emulation_ns = (platform.Instant.now() catch emulation_start).since(emulation_start);
-        } else if (debugger_state.active and debugger_state.running_to_breakpoint) {
+        } else if (frontend_ui.overlay == .debugger and debugger_state.active and debugger_state.running_to_breakpoint) {
             // Run instructions until a breakpoint is hit or one frame's worth of
             // instructions have executed (to keep the UI responsive).
             if (machine.testing()) |tv| {
@@ -3825,7 +4070,7 @@ pub fn main(init: std.process.Init) !void {
                     }
                 }
             }
-        } else if (debugger_state.active and debugger_state.shouldStep()) {
+        } else if (frontend_ui.overlay == .debugger and debugger_state.active and debugger_state.shouldStep()) {
             if (machine.testing()) |tv| {
                 var testing_view = tv;
                 _ = testing_view.runCpuCycles(1);
@@ -3897,7 +4142,7 @@ pub fn main(init: std.process.Init) !void {
         frame_phases.upload_ns = (platform.Instant.now() catch upload_start).since(upload_start);
 
         const draw_start = platform.Instant.now() catch frame_timer;
-        try zsdl3.setRenderDrawColor(renderer, .{ .r = 0x20, .g = 0x20, .b = 0x20, .a = 0xFF });
+        try zsdl3.setRenderDrawColor(renderer, UiColors.window_bg);
         try zsdl3.renderClear(renderer);
         const active_width = machine.framebufferWidth();
         const source_rect = zsdl3.FRect{
@@ -3935,7 +4180,7 @@ pub fn main(init: std.process.Init) !void {
             if (current_rom_path.len != 0) current_rom_path.slice() else null,
             config_file_path,
         );
-        if (frontend_ui.overlay == .performance_hud) {
+        if (frontend_ui.performance_hud_enabled and frontend_ui.overlay == .none) {
             const perf_viewport = try zsdl3.getRenderViewport(renderer);
             try zsdl3.setRenderDrawBlendMode(renderer, .blend);
             try renderPerformanceHud(renderer, perf_viewport, &performance_hud);
@@ -3950,11 +4195,13 @@ pub fn main(init: std.process.Init) !void {
         zsdl3.renderPresent(renderer);
         frame_phases.present_call_ns = (platform.Instant.now() catch present_call_start).since(present_call_start);
 
-        frame_counter += 1;
+        if (!emulation_paused) {
+            frame_counter += 1;
+        }
         frontend_frame_counter += 1;
         const frame_now = platform.Instant.now() catch frame_timer;
         const work_elapsed = frame_now.since(frame_timer);
-        if (frame_counter > uncapped_boot_frames) {
+        if (emulation_paused or frame_counter > uncapped_boot_frames) {
             if (target_frame_ns) |frame_ns| {
                 if (work_elapsed < frame_ns) {
                     platform.sleep(frame_ns - work_elapsed);
@@ -4464,8 +4711,8 @@ test "binding editor opens releases inputs and rebinds selected action" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     try std.testing.expectEqual(Overlay.keyboard_editor, ui.overlay);
@@ -4485,8 +4732,8 @@ test "binding editor opens releases inputs and rebinds selected action" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     try std.testing.expect(ui.overlay != .keyboard_editor);
@@ -4510,8 +4757,8 @@ test "binding editor clears hotkeys during capture" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     // Navigate to first hotkey entry (after all keyboard/gamepad sections + headers)
@@ -4540,8 +4787,8 @@ test "binding editor captures modifier hotkeys" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     const hotkey_base = 5 + InputBindings.player_count * InputBindings.all_actions.len * 2;
@@ -4770,6 +5017,41 @@ test "audio playback shadow clamps to its mirror capacity instead of overflowing
     try std.testing.expectEqual(capacity, audio.playback_shadow_len);
     try std.testing.expectEqual(@as(i16, 4), audio.playback_shadow[0]);
     try std.testing.expectEqual(@as(i16, @intCast(capacity + 3)), audio.playback_shadow[audio.playback_shadow_len - 1]);
+}
+
+test "expansionHasAudibleSamples detects nonzero pwm, pcm, and cdda samples" {
+    const t = std.testing;
+    const ExpansionAudio = @import("audio/timing.zig").ExpansionAudio;
+    const silent_samples = [_][2]i16{.{ 0, 0 }};
+    const pwm_samples = [_][2]i16{ .{ 0, 0 }, .{ 12, -4 } };
+
+    const silent_exp = ExpansionAudio{ .pwm = &silent_samples };
+    const pwm_exp = ExpansionAudio{ .pwm = &pwm_samples };
+
+    try t.expect(!AudioInit.expansionHasAudibleSamples(.{
+        .master_cycles = 0,
+        .fm_frames = 0,
+        .psg_frames = 0,
+        .fm_start_remainder = 0,
+        .psg_start_remainder = 0,
+        .expansion = null,
+    }));
+    try t.expect(!AudioInit.expansionHasAudibleSamples(.{
+        .master_cycles = 0,
+        .fm_frames = 0,
+        .psg_frames = 0,
+        .fm_start_remainder = 0,
+        .psg_start_remainder = 0,
+        .expansion = &silent_exp,
+    }));
+    try t.expect(AudioInit.expansionHasAudibleSamples(.{
+        .master_cycles = 0,
+        .fm_frames = 0,
+        .psg_frames = 0,
+        .fm_start_remainder = 0,
+        .psg_start_remainder = 0,
+        .expansion = &pwm_exp,
+    }));
 }
 
 test "quick state helper saves and restores machine state" {
@@ -5686,6 +5968,14 @@ test "cli parser accepts version flag without starting the emulator" {
     try std.testing.expect(!result.config.should_run);
 }
 
+test "desktop window title omits Git metadata for tagged releases" {
+    try std.testing.expectEqualStrings("Sandopolis Emulator (" ++ build_options.version ++ ")", windowTitle(true));
+    try std.testing.expectEqualStrings(
+        "Sandopolis Emulator (" ++ build_options.version ++ "; " ++ build_options.git_branch ++ "@" ++ build_options.git_hash ++ ")",
+        windowTitle(false),
+    );
+}
+
 test "cli version summary includes git branch and hash" {
     const expected = std.fmt.comptimePrint("{s} ({s}@{s})", .{
         build_options.version,
@@ -5931,23 +6221,69 @@ test "output path format matches expected pattern" {
 
 test "handleGameInfoKey opens from pause and closes with escape" {
     var ui = FrontendUi{ .overlay = .pause };
-    try std.testing.expect(!handleGameInfoKey(&ui, .i, true));
+    try std.testing.expect(!handleGameInfoKey(&ui, .i, null, true));
     try std.testing.expectEqual(Overlay.pause, ui.overlay);
 
     ui.openGameInfo();
     try std.testing.expectEqual(Overlay.game_info, ui.overlay);
 
-    try std.testing.expect(handleGameInfoKey(&ui, .a, true));
+    try std.testing.expect(handleGameInfoKey(&ui, .a, null, true));
     try std.testing.expectEqual(Overlay.game_info, ui.overlay);
 
-    try std.testing.expect(handleGameInfoKey(&ui, .escape, true));
+    try std.testing.expect(handleGameInfoKey(&ui, .escape, null, true));
     try std.testing.expectEqual(Overlay.pause, ui.overlay);
 }
 
-test "handleGameInfoKey closes with i key" {
+test "handleGameInfoKey closes with i key or toggle_game_info hotkey" {
     var ui = FrontendUi{ .overlay = .pause };
     ui.openGameInfo();
-    try std.testing.expect(handleGameInfoKey(&ui, .i, true));
+    try std.testing.expect(handleGameInfoKey(&ui, .i, null, true));
+    try std.testing.expectEqual(Overlay.pause, ui.overlay);
+
+    ui.openGameInfo();
+    try std.testing.expect(handleGameInfoKey(&ui, .i, .toggle_game_info, true));
+    try std.testing.expectEqual(Overlay.pause, ui.overlay);
+}
+
+test "handleSettingsKey closes on open_settings hotkey" {
+    const allocator = std.testing.allocator;
+    const rom: [0x400]u8 = @splat(0);
+    var machine = SystemMachine{ .genesis = try Machine.initFromRomBytes(allocator, rom[0..]) };
+    defer machine.deinit(allocator);
+    var ui = FrontendUi{ .overlay = .pause };
+    var settings = SettingsMenuState{};
+    var cfg = FrontendConfig{};
+    var perf = PerformanceHudState{};
+    var spike_log = PerformanceSpikeLogState{};
+    var core_profile: u32 = 0;
+    var audio_mode: AudioOutput.RenderMode = .normal;
+    var bindings = InputBindings.Bindings.defaults();
+    var ui_font = ui_render.Font{};
+    var dummy_renderer: usize = 0;
+    var dummy_window: usize = 0;
+
+    ui.openSettings(&settings);
+    try std.testing.expectEqual(Overlay.settings, ui.overlay);
+    try std.testing.expect(handleSettingsKey(
+        &ui,
+        &settings,
+        &cfg,
+        "test_sandopolis.cfg",
+        &perf,
+        &spike_log,
+        &core_profile,
+        @ptrFromInt(@intFromPtr(&dummy_window)),
+        null,
+        &audio_mode,
+        &bindings,
+        &machine,
+        &ui_font,
+        @ptrFromInt(@intFromPtr(&dummy_renderer)),
+        .f3,
+        .open_settings,
+        true,
+        .{},
+    ));
     try std.testing.expectEqual(Overlay.pause, ui.overlay);
 }
 

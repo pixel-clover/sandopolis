@@ -56,6 +56,17 @@ const input_gamepad = @import("input/gamepad.zig");
 const input_keyboard = @import("input/keyboard.zig");
 const libretro = @import("libretro.zig");
 const platform_mod = @import("platform.zig");
+const s32x_sh2_cache = @import("s32x/sh2/cache.zig");
+const s32x_sh2_peripherals = @import("s32x/sh2/peripherals.zig");
+const s32x_sh2_cpu = @import("s32x/sh2/cpu.zig");
+const s32x_sh2_instructions = @import("s32x/sh2/instructions.zig");
+const s32x_clock = @import("s32x/clock.zig");
+const s32x_bios = @import("s32x/bios.zig");
+const s32x_vdp = @import("s32x/vdp.zig");
+const s32x_pwm = @import("s32x/pwm.zig");
+const s32x_registers = @import("s32x/registers.zig");
+const s32x_board = @import("s32x/board.zig");
+const s32x_state_file = @import("s32x/state_file.zig");
 
 comptime {
     _ = audio_blip_buf;
@@ -115,4 +126,15 @@ comptime {
     _ = input_keyboard;
     _ = libretro;
     _ = platform_mod;
+    _ = s32x_sh2_cache;
+    _ = s32x_sh2_peripherals;
+    _ = s32x_sh2_cpu;
+    _ = s32x_sh2_instructions;
+    _ = s32x_clock;
+    _ = s32x_bios;
+    _ = s32x_vdp;
+    _ = s32x_pwm;
+    _ = s32x_registers;
+    _ = s32x_board;
+    _ = s32x_state_file;
 }
