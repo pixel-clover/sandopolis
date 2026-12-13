@@ -4,6 +4,7 @@ const SmsMachine = @import("sms/machine.zig").SmsMachine;
 const SmsInput = @import("sms/input.zig").SmsInput;
 const system_detect = @import("system.zig");
 const rom_loader = @import("rom_loader.zig");
+const rom_paths = @import("rom_paths.zig");
 const clock = @import("clock.zig");
 const rom_metadata = @import("rom_metadata.zig");
 const sms_clock = @import("sms/clock.zig");
@@ -84,10 +85,7 @@ pub const SystemMachine = union(enum) {
     /// Strip a trailing ".zip" extension so that state/SRAM paths resolve
     /// identically whether the ROM was loaded from a ZIP or directly.
     fn effectiveRomPath(path: []const u8) []const u8 {
-        if (path.len > 4 and std.ascii.eqlIgnoreCase(path[path.len - 4 ..], ".zip")) {
-            return path[0 .. path.len - 4];
-        }
-        return path;
+        return rom_paths.stripZipExtension(path);
     }
 
     pub fn init(allocator: std.mem.Allocator, rom_path: ?[]const u8) !SystemMachine {
@@ -220,7 +218,6 @@ pub const SystemMachine = union(enum) {
         const source_copy = try allocator.dupe(u8, path);
         machine.genesis.bus.replaceStoragePaths(allocator, null, source_copy);
         // Internal backup RAM persists next to the disc's other data files.
-        const rom_paths = @import("rom_paths.zig");
         if (rom_paths.romDataPath(allocator, path, "backup.brm")) |bram_path| {
             defer allocator.free(bram_path);
             machine.genesis.scd.?.setBackupRamPath(bram_path) catch {};

@@ -766,7 +766,7 @@ pub fn renderHomeOverlay(
     const subtitle = "OPEN A ROM TO START PLAYING";
     const empty_recent_note = "NO RECENT ROMS YET";
     const footer_a = "(DPAD) MOVE  (A) OR (START) SELECT";
-    const footer_b = "[CTRL+O] OPEN ROM  [F1] HELP  [ESC] QUIT";
+    const footer_b = "[CTRL+O] OPEN ROM  [F1] HELP  [CTRL+Q] QUIT";
     const scale = overlayScale(viewport);
     const padding = 12.0 * scale;
     const line_height = 10.0 * scale;

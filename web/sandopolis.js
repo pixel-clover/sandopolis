@@ -259,7 +259,12 @@ async function init() {
 
     loadSettings();
     initRemapUI();
-    db = await openDB();
+    try {
+        db = await openDB();
+    } catch (err) {
+        console.warn("IndexedDB unavailable:", err);
+        db = null;
+    }
     await populateRecentRoms();
     await refreshBiosStatus();
 
@@ -280,6 +285,7 @@ async function init() {
                 if (emu && !running) togglePause();
             },
             onSessionEnd: () => {
+                releaseAllInputs();
                 // Pause the emulator when leaving VR so the game doesn't run unattended.
                 if (emu && running) {
                     togglePause();
@@ -329,7 +335,13 @@ function dbGet(key) {
 
 const MAX_RECENT_ROMS = 10;
 
+function isBiosEntry(entry) {
+    const name = String(entry.name);
+    return name.startsWith(BIOS_KEY_PREFIX) || name.startsWith(S32X_BIOS_KEY_PREFIX);
+}
+
 async function saveRecentRom(name, bytes) {
+    if (!db) return;
     // Each IndexedDB transaction does only synchronous work and is awaited
     // via tx.oncomplete. Chaining requests across awaits in one transaction
     // can race the auto-commit and throw TransactionInactiveError.
@@ -346,7 +358,7 @@ async function saveRecentRom(name, bytes) {
         req.onsuccess = () => resolve(req.result);
         req.onerror = () => reject(req.error);
     });
-    const romEntries = allEntries.filter((entry) => !String(entry.name).startsWith(BIOS_KEY_PREFIX));
+    const romEntries = allEntries.filter((entry) => !isBiosEntry(entry));
     if (romEntries.length <= MAX_RECENT_ROMS) return;
     romEntries.sort((a, b) => b.timestamp - a.timestamp);
     const toDelete = romEntries.slice(MAX_RECENT_ROMS);
@@ -360,6 +372,7 @@ async function saveRecentRom(name, bytes) {
 }
 
 async function getRecentRoms() {
+    if (!db) return [];
     try {
         const tx = db.transaction("roms", "readonly");
         const store = tx.objectStore("roms");
@@ -370,7 +383,7 @@ async function getRecentRoms() {
         });
         entries.sort((a, b) => b.timestamp - a.timestamp);
         // BIOS images share the store but are not games.
-        return entries.filter((entry) => !String(entry.name).startsWith(BIOS_KEY_PREFIX));
+        return entries.filter((entry) => !isBiosEntry(entry));
     } catch (_) {
         return [];
     }
@@ -395,6 +408,7 @@ async function populateRecentRoms() {
 }
 
 async function loadRecentRom(name) {
+    if (!db) return;
     const entry = await new Promise((resolve, reject) => {
         const tx = db.transaction("roms", "readonly");
         const req = tx.objectStore("roms").get(name);
@@ -627,6 +641,8 @@ function startListening(rbtn, btn) {
         // If this key is already bound to another button, swap
         const existingBtn = keyMap[newCode];
         const oldCode = keyForButton(btn);
+        // Remove old binding for this button before writing the swapped binding.
+        if (oldCode) delete keyMap[oldCode];
         if (existingBtn && existingBtn !== btn) {
             // Remove old mapping for the new code
             delete keyMap[newCode];
@@ -635,8 +651,6 @@ function startListening(rbtn, btn) {
                 keyMap[oldCode] = existingBtn;
             }
         }
-        // Remove old binding for this button
-        if (oldCode) delete keyMap[oldCode];
         // Set new binding
         keyMap[newCode] = btn;
         saveSettings();
@@ -646,6 +660,7 @@ function startListening(rbtn, btn) {
     function cleanup() {
         document.removeEventListener("keydown", onKey, true);
         rbtn.classList.remove("listening");
+        rbtn.textContent = keyDisplayName(keyForButton(btn));
         activeRemapCleanup = null;
     }
 
@@ -1059,7 +1074,7 @@ async function initAudio() {
 let renderAudioFrameCount = 0;
 
 function renderAudio() {
-    if (!emu || !audioNode) return;
+    if (!emu) return;
     const e = wasm.instance.exports;
     const sampleCount = e.sandopolis_audio_render(emu);
     if (sampleCount === 0) return;
@@ -1067,7 +1082,7 @@ function renderAudio() {
     // back up, but don't fill the worklet ring while nothing is playing:
     // a suspended context stops draining and the ring would hold stale
     // audio indefinitely.
-    if (!audioEnabled || !audioCtx || audioCtx.state !== "running") return;
+    if (!audioNode || !audioEnabled || !audioCtx || audioCtx.state !== "running") return;
     const bufPtr = e.sandopolis_audio_buffer_ptr(emu);
     // Re-read memory.buffer after render call (may have grown via memory.grow)
     const samples = new Int16Array(e.memory.buffer, bufPtr, sampleCount);
@@ -1115,8 +1130,12 @@ async function persistentSave() {
     const len = e.sandopolis_save_state_len(emu);
     const data = new Uint8Array(e.memory.buffer, ptr, len).slice();
     e.sandopolis_free_save_buffer(emu);
-    await dbPut(`${currentRomName}:slot${currentSlot}`, data);
-    showToast(`Saved to slot ${currentSlot}`);
+    try {
+        await dbPut(`${currentRomName}:slot${currentSlot}`, data);
+        showToast(`Saved to slot ${currentSlot}`);
+    } catch (_) {
+        showToast("Save failed: storage error");
+    }
 }
 
 async function persistentLoad() {
@@ -1128,7 +1147,15 @@ async function persistentLoad() {
         showToast("Storage unavailable");
         return;
     }
-    const data = await dbGet(`${currentRomName}:slot${currentSlot}`);
+    const targetEmu = emu;
+    let data;
+    try {
+        data = await dbGet(`${currentRomName}:slot${currentSlot}`);
+    } catch (_) {
+        showToast("Load failed: storage error");
+        return;
+    }
+    if (emu !== targetEmu) return;
     if (!data) {
         showToast(`No save in slot ${currentSlot}`);
         return;
@@ -1234,6 +1261,7 @@ async function onBiosSelected(ev) {
 
 async function restoreStoredBios() {
     const loaded = [];
+    if (!db) return loaded;
     for (let region = 0; region < BIOS_REGIONS.length; region++) {
         try {
             const entry = await new Promise((resolve, reject) => {
@@ -1302,6 +1330,7 @@ async function onS32xBiosSelected(ev) {
 
 async function restoreStoredS32xBios() {
     const loaded = [];
+    if (!db) return loaded;
     for (let slot = 0; slot < S32X_BIOS_SLOTS.length; slot++) {
         try {
             const entry = await new Promise((resolve, reject) => {
@@ -1323,7 +1352,10 @@ async function refreshS32xBiosStatus() {
     if (status) status.textContent = loaded.length ? loaded.join(", ").toUpperCase() : (wasm.instance.exports.sandopolis_has_32x_bios() ? "session only" : "none");
 }
 
+let loadGeneration = 0;
+
 async function loadDisc(cueFile, binFile) {
+    const gen = ++loadGeneration;
     const e = wasm.instance.exports;
     if (!e.sandopolis_has_bios()) {
         setStatus("Load a Sega CD BIOS in Settings first.");
@@ -1343,9 +1375,12 @@ async function loadDisc(cueFile, binFile) {
     renderAudioFrameCount = 0;
     flushWorkletAudio();
     await initAudio();
+    if (gen !== loadGeneration) return;
 
     const cue = new Uint8Array(await cueFile.arrayBuffer());
+    if (gen !== loadGeneration) return;
     const bin = new Uint8Array(await binFile.arrayBuffer());
+    if (gen !== loadGeneration) return;
     const cuePtr = e.sandopolis_alloc(cue.length);
     if (!cuePtr) {
         setStatus("Failed to allocate memory.");
@@ -1370,6 +1405,29 @@ async function loadDisc(cueFile, binFile) {
 }
 
 async function loadRom(file) {
+    const gen = ++loadGeneration;
+    const e = wasm.instance.exports;
+    const name = (file.name || "").toLowerCase();
+    const isChd = name.endsWith(".chd");
+    // Detect system from file extension: 0=auto, 1=SMS, 2=GG, 3=SG-1000, 4=Sega CD, 5=32X
+    const systemHint = name.endsWith(".32x") || name.endsWith(".32x.zip") ? 5
+        : name.endsWith(".sg") || name.endsWith(".sg.zip") ? 3
+            : name.endsWith(".gg") || name.endsWith(".gg.zip") ? 2
+                : name.endsWith(".sms") || name.endsWith(".sms.zip") ? 1
+                    : name.endsWith(".iso") ? 4 : 0;
+    if (isChd && !e.sandopolis_has_bios()) {
+        setStatus("Load a Sega CD BIOS in Settings first.");
+        return;
+    }
+    if (systemHint === 5 && !e.sandopolis_has_32x_bios()) {
+        setStatus("Load all three Sega 32X BIOS files (G, M, S) in Settings first.");
+        return;
+    }
+    if (systemHint === 4 && !e.sandopolis_has_bios()) {
+        setStatus("Load a Sega CD BIOS in Settings first.");
+        return;
+    }
+
     // Close any open overlays through their toggles so overlayDepth stays
     // balanced; closing them by hand left the depth stuck above zero and
     // permanently broke overlay pause/resume for the session. The restart
@@ -1377,7 +1435,6 @@ async function loadRom(file) {
     if (helpOpen) toggleHelp();
     if (aboutOpen) toggleAbout();
 
-    const e = wasm.instance.exports;
     if (emu) {
         running = false;
         if (rafId) cancelAnimationFrame(rafId);
@@ -1398,12 +1455,9 @@ async function loadRom(file) {
     flushWorkletAudio();
 
     await initAudio();
+    if (gen !== loadGeneration) return;
 
-    if (file.name?.toLowerCase().endsWith(".chd")) {
-        if (!e.sandopolis_has_bios()) {
-            setStatus("Load a Sega CD BIOS in Settings first.");
-            return;
-        }
+    if (isChd) {
         const id = nextChdId++;
         chdFiles.set(id, {file, base: -1});
         emu = e.sandopolis_create_chd(id, BigInt(file.size));
@@ -1417,6 +1471,7 @@ async function loadRom(file) {
         return;
     }
     const buffer = await file.arrayBuffer();
+    if (gen !== loadGeneration) return;
     const romBytes = new Uint8Array(buffer);
     const romPtr = e.sandopolis_alloc(romBytes.length);
     if (!romPtr) {
@@ -1424,23 +1479,6 @@ async function loadRom(file) {
         return;
     }
     new Uint8Array(e.memory.buffer).set(romBytes, romPtr);
-    // Detect system from file extension: 0=auto, 1=SMS, 2=GG, 3=SG-1000, 4=Sega CD, 5=32X
-    const name = (file.name || "").toLowerCase();
-    const systemHint = name.endsWith(".32x") || name.endsWith(".32x.zip") ? 5
-        : name.endsWith(".sg") || name.endsWith(".sg.zip") ? 3
-            : name.endsWith(".gg") || name.endsWith(".gg.zip") ? 2
-                : name.endsWith(".sms") || name.endsWith(".sms.zip") ? 1
-                    : name.endsWith(".iso") ? 4 : 0;
-    if (systemHint === 5 && !e.sandopolis_has_32x_bios()) {
-        e.sandopolis_free(romPtr, romBytes.length);
-        setStatus("Load all three Sega 32X BIOS files (G, M, S) in Settings first.");
-        return;
-    }
-    if (systemHint === 4 && !e.sandopolis_has_bios()) {
-        e.sandopolis_free(romPtr, romBytes.length);
-        setStatus("Load a Sega CD BIOS in Settings first.");
-        return;
-    }
     if (systemHint === 4) {
         emu = e.sandopolis_create_disc(romPtr, 0, romPtr, romBytes.length);
     } else {
@@ -1647,11 +1685,14 @@ const GAMEPAD_FACE_MAP = [
 
 const AXIS_THRESHOLD = 0.5;
 
+let prevXrButtonStates = {};
+
 function releaseAllInputs() {
     // Focus loss and disconnected pads can omit releases. Clearing controller
     // edge state also prevents a compacted pad slot inheriting stale input.
     prevGamepadStates[0] = {};
     prevGamepadStates[1] = {};
+    prevXrButtonStates = {};
     if (!emu || !wasm) return;
     const e = wasm.instance.exports;
     for (let player = 0; player < 2; player++) {
@@ -1693,6 +1734,14 @@ function pollGamepads() {
             if (BUTTONS[name] === undefined) continue;
             desired[name] = desired[name] || gp.buttons[bi].pressed;
         }
+        const lx = gp.axes.length >= 2 ? gp.axes[0] : 0;
+        const ly = gp.axes.length >= 2 ? gp.axes[1] : 0;
+        const dp = (i) => gp.buttons.length > i && gp.buttons[i].pressed;
+        desired.Up = dp(12) || ly < -AXIS_THRESHOLD;
+        desired.Down = dp(13) || ly > AXIS_THRESHOLD;
+        desired.Left = dp(14) || lx < -AXIS_THRESHOLD;
+        desired.Right = dp(15) || lx > AXIS_THRESHOLD;
+
         const prev = prevGamepadStates[stdPlayer];
         for (const name in desired) {
             const isDown = !!desired[name];
@@ -1701,14 +1750,6 @@ function pollGamepads() {
                 e.sandopolis_set_button(emu, stdPlayer, BUTTONS[name], isDown);
             }
         }
-
-        const lx = gp.axes.length >= 2 ? gp.axes[0] : 0;
-        const ly = gp.axes.length >= 2 ? gp.axes[1] : 0;
-        const dp = (i) => gp.buttons.length > i && gp.buttons[i].pressed;
-        e.sandopolis_set_button(emu, stdPlayer, BUTTONS.Up, dp(12) || ly < -AXIS_THRESHOLD);
-        e.sandopolis_set_button(emu, stdPlayer, BUTTONS.Down, dp(13) || ly > AXIS_THRESHOLD);
-        e.sandopolis_set_button(emu, stdPlayer, BUTTONS.Left, dp(14) || lx < -AXIS_THRESHOLD);
-        e.sandopolis_set_button(emu, stdPlayer, BUTTONS.Right, dp(15) || lx > AXIS_THRESHOLD);
         stdPlayer++;
     }
 }
@@ -1724,23 +1765,31 @@ function applyXrController(gp) {
     const PLAYER = 0;
     const isRight = isRightXrController(gp);
     const b = (i) => i < gp.buttons.length && gp.buttons[i].pressed;
+    const desired = {};
     // xr-standard layout: [0]=trigger, [1]=grip, [3]=stick press, [4]=A/X, [5]=B/Y.
     // axes[2,3] are the thumbstick on Quest controllers; axes[0,1] would be a trackpad.
     if (isRight) {
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.A, b(4));
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.B, b(5));
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.C, b(0));
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Start, b(3) || b(1));
+        desired.A = b(4);
+        desired.B = b(5);
+        desired.C = b(0);
+        desired.Start = b(3) || b(1);
     } else {
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.X, b(4));
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Y, b(5));
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Z, b(0));
+        desired.X = b(4);
+        desired.Y = b(5);
+        desired.Z = b(0);
         const sx = gp.axes.length >= 4 ? gp.axes[2] : (gp.axes[0] || 0);
         const sy = gp.axes.length >= 4 ? gp.axes[3] : (gp.axes[1] || 0);
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Up, sy < -AXIS_THRESHOLD);
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Down, sy > AXIS_THRESHOLD);
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Left, sx < -AXIS_THRESHOLD);
-        e.sandopolis_set_button(emu, PLAYER, BUTTONS.Right, sx > AXIS_THRESHOLD);
+        desired.Up = sy < -AXIS_THRESHOLD;
+        desired.Down = sy > AXIS_THRESHOLD;
+        desired.Left = sx < -AXIS_THRESHOLD;
+        desired.Right = sx > AXIS_THRESHOLD;
+    }
+    for (const name in desired) {
+        const isDown = !!desired[name];
+        if (prevXrButtonStates[name] !== isDown) {
+            prevXrButtonStates[name] = isDown;
+            e.sandopolis_set_button(emu, PLAYER, BUTTONS[name], isDown);
+        }
     }
 }
 

@@ -51,9 +51,23 @@ const AudioInit = struct {
 
     const playback_shadow_capacity = (AudioOutput.max_queued_bytes / @sizeOf(i16)) + 4096;
 
+    fn hasNonZeroStereoSamples(samples: []const [2]i16) bool {
+        for (samples) |frame| {
+            if (frame[0] != 0 or frame[1] != 0) return true;
+        }
+        return false;
+    }
+
+    fn expansionHasAudibleSamples(pending: PendingAudioFrames) bool {
+        const exp = pending.expansion orelse return false;
+        return hasNonZeroStereoSamples(exp.pcm) or
+            hasNonZeroStereoSamples(exp.cdda) or
+            hasNonZeroStereoSamples(exp.pwm);
+    }
+
     pub fn handlePending(self: *AudioInit, pending: PendingAudioFrames, z80: anytype, is_pal: bool, wav_recorder: ?*WavRecorder) !void {
         if (self.startupMuteActive()) {
-            const saw_audible_activity = z80.hasPendingAudibleEvents();
+            const saw_audible_activity = z80.hasPendingAudibleEvents() or expansionHasAudibleSamples(pending);
             try self.output.discardPending(pending, z80, is_pal);
             if (saw_audible_activity) {
                 // Warm up filters for several frames before unmuting.
@@ -402,6 +416,7 @@ fn openSaveManager(
     explicit_state_path: ?[]const u8,
     notifications: FrontendNotifications,
 ) void {
+    if (ui.overlay != .save_manager) ui.parent_overlay = ui.overlay;
     ui.overlay = .save_manager;
     refreshSaveManager(save_manager, allocator, machine, explicit_state_path, notifications);
 }
@@ -921,11 +936,7 @@ fn configurePerformanceHud(
     core_profile_frames_remaining: *u32,
     enabled: bool,
 ) void {
-    if (enabled) {
-        ui.overlay = .performance_hud;
-    } else if (ui.overlay == .performance_hud) {
-        ui.overlay = .none;
-    }
+    ui.performance_hud_enabled = enabled;
     if (!enabled) {
         core_profile_frames_remaining.* = 0;
         return;
@@ -1015,9 +1026,9 @@ fn applySettingsAction(
             } else if (delta > 0) {
                 configurePerformanceHud(ui, perf, spike_log, core_profile_frames_remaining, true);
             } else {
-                configurePerformanceHud(ui, perf, spike_log, core_profile_frames_remaining, ui.overlay != .performance_hud);
+                configurePerformanceHud(ui, perf, spike_log, core_profile_frames_remaining, !ui.performance_hud_enabled);
             }
-            if (ui.overlay == .performance_hud) {
+            if (ui.performance_hud_enabled) {
                 notifyFrontend(notifications, .info, "PERF HUD ON", .{});
             } else {
                 notifyFrontend(notifications, .info, "PERF HUD OFF", .{});
@@ -1105,7 +1116,7 @@ fn handleHomeScreenGamepadInput(
             break :blk .consumed;
         },
         .north => blk: {
-            if (pressed) ui.overlay = .help;
+            if (pressed) ui.openHelp();
             break :blk .consumed;
         },
         else => .ignored,
@@ -1709,6 +1720,26 @@ fn stopWavRecording(audio: ?*AudioInit, wav_recorder: *?WavRecorder, reason: []c
     }
 }
 
+fn applyResolvedTimingAndRegion(machine: *SystemMachine, timing_mode: TimingModeOption) void {
+    const resolved_timing = resolveTimingMode(machine.romMetadata(), timing_mode);
+    const resolved_region = resolveConsoleRegion(machine.romMetadata());
+    machine.reset();
+    if (machine.systemType() == .segacd) {
+        if (timing_mode != .auto) {
+            machine.setPalMode(resolved_timing.pal_mode);
+        }
+        const pal_desc = if (machine.palMode()) "PAL/50Hz (BIOS)" else "NTSC/60Hz (BIOS)";
+        const reg_desc = if (machine.consoleIsOverseas()) "Overseas/export (BIOS)" else "Domestic/Japan (BIOS)";
+        std.debug.print("Timing mode: {s}\n", .{if (timing_mode == .auto) pal_desc else resolved_timing.description});
+        std.debug.print("Console region: {s}\n", .{reg_desc});
+    } else {
+        machine.setPalMode(resolved_timing.pal_mode);
+        machine.setConsoleIsOverseas(resolved_region.overseas);
+        std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
+        std.debug.print("Console region: {s}\n", .{resolved_region.description});
+    }
+}
+
 fn loadRomIntoMachine(
     allocator: std.mem.Allocator,
     machine: *SystemMachine,
@@ -1731,14 +1762,8 @@ fn loadRomIntoMachine(
     errdefer next_machine.deinit(allocator);
 
     logLoadedRomMetadata(&next_machine, rom_path);
-    const resolved_timing = resolveTimingMode(next_machine.romMetadata(), timing_mode);
-    const resolved_region = resolveConsoleRegion(next_machine.romMetadata());
-    next_machine.reset();
-    next_machine.setPalMode(resolved_timing.pal_mode);
-    next_machine.setConsoleIsOverseas(resolved_region.overseas);
+    applyResolvedTimingAndRegion(&next_machine, timing_mode);
     next_machine.applyControllerTypes(input_bindings);
-    std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
-    std.debug.print("Console region: {s}\n", .{resolved_region.description});
     std.debug.print("CPU Reset complete.\n", .{});
     next_machine.debugDump();
 
@@ -1798,15 +1823,9 @@ fn hardResetCurrentMachine(
         resetAudioOutput(a, null);
     }
 
-    const resolved_timing = resolveTimingMode(machine.romMetadata(), timing_mode);
-    const resolved_region = resolveConsoleRegion(machine.romMetadata());
-    machine.reset();
-    machine.setPalMode(resolved_timing.pal_mode);
-    machine.setConsoleIsOverseas(resolved_region.overseas);
+    applyResolvedTimingAndRegion(machine, timing_mode);
     machine.applyControllerTypes(input_bindings);
     frame_counter.* = 0;
-    std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
-    std.debug.print("Console region: {s}\n", .{resolved_region.description});
     std.debug.print("CPU Hard Reset complete.\n", .{});
     machine.debugDump();
     notifyFrontend(notifications, .info, "HARD RESET COMPLETE", .{});
@@ -1870,9 +1889,10 @@ fn handleBindingEditorKey(
 ) bool {
     if (ui.overlay != .keyboard_editor) {
         if (!pressed) return false;
+        if (ui.overlay != .none and ui.overlay != .pause and ui.overlay != .home) return false;
         const binding = hotkey_binding orelse return false;
         if (bindings.hotkeyForBinding(binding) != .open_keyboard_editor) return false;
-        ui.overlay = .keyboard_editor;
+        ui.openKeyboardEditor();
         editor.open();
         machine.releaseKeyboardBindings(bindings);
         return true;
@@ -1908,14 +1928,14 @@ fn handleBindingEditorKey(
     }
 
     if (scancode == .escape) {
-        ui.overlay = .none;
+        ui.closeKeyboardEditor();
         editor.close();
         unified_config.save(frontend_cfg, bindings, unified_cfg_path) catch {};
         return true;
     }
     if (hotkey_binding) |binding| {
         if (bindings.hotkeyForBinding(binding) == .open_keyboard_editor) {
-            ui.overlay = .none;
+            ui.closeKeyboardEditor();
             editor.close();
             unified_config.save(frontend_cfg, bindings, unified_cfg_path) catch {};
             return true;
@@ -2011,7 +2031,11 @@ fn syncFrontendAfterPersistentStateLoad(
     machine: *const SystemMachine,
 ) void {
     if (machine.sourcePath()) |source_path| {
-        current_rom_path.set(source_path);
+        if (current_rom_path.len == 0 or
+            !std.mem.eql(u8, rom_paths.stripZipExtension(current_rom_path.slice()), source_path))
+        {
+            current_rom_path.set(source_path);
+        }
     } else {
         current_rom_path.* = .{};
     }
@@ -2353,7 +2377,7 @@ fn renderSaveManagerOverlay(
 ) !void {
     const title = "SAVE MANAGER";
     const controls_a = "(DPAD) OR (LB) (RB) SLOT  (A) LOAD  (X) SAVE";
-    const controls_b = "(B) CLOSE  (Y) DELETE  [F8] [F9] [DEL] ALSO WORK";
+    const controls_b = "(B) CLOSE  (Y) DELETE  [F2] [F4] [F3] [DEL] ALSO WORK";
     const scale = overlayScale(viewport);
     const padding = 12.0 * scale;
     const summary_height = 9.0 * scale;
@@ -2617,6 +2641,7 @@ fn renderSettingsOverlay(
     ui: *const FrontendUi,
     settings: *const SettingsMenuState,
     frontend_config: *const FrontendConfig,
+    bindings: *const InputBindings.Bindings,
     machine: *const SystemMachine,
     window: *zsdl3.Window,
     audio_enabled: bool,
@@ -2645,8 +2670,8 @@ fn renderSettingsOverlay(
             fullscreenEnabled(window),
             current_audio_mode,
             frontend_config.psg_volume,
-            if (machine.genesisIoConst()) |io| io.controller_types else .{ .three_button, .three_button },
-            ui.overlay == .performance_hud,
+            bindings.controller_types,
+            ui.performance_hud_enabled,
             frontend_config.font_face,
         );
     }
@@ -2813,11 +2838,11 @@ fn renderFrontendOverlay(
         try renderStatusBar(renderer, viewport, rom_name, persistent_state_slot, machine.palMode());
     }
     switch (ui.overlay) {
-        .none, .debugger, .performance_hud => {},
+        .none, .debugger => {},
         .game_info => try renderGameInfoOverlay(renderer, viewport, machine),
         .dialog => try renderDialogOverlay(renderer, viewport),
         .keyboard_editor => try renderKeyboardEditorOverlay(renderer, viewport, editor, bindings, frontend_frame_number, config_path),
-        .settings => try renderSettingsOverlay(renderer, viewport, ui, settings, frontend_config, machine, window, audio_enabled, current_audio_mode, config_path),
+        .settings => try renderSettingsOverlay(renderer, viewport, ui, settings, frontend_config, bindings, machine, window, audio_enabled, current_audio_mode, config_path),
         .save_manager => try renderSaveManagerOverlay(renderer, viewport, save_manager, persistent_state_slot, frontend_frame_number),
         .help => try renderHelpOverlay(renderer, viewport, bindings, persistent_state_slot),
         .home => try renderHomeOverlay(renderer, viewport, home_menu, frontend_config, frontend_frame_number),
@@ -3013,13 +3038,7 @@ pub fn main(init: std.process.Init) !void {
         logLoadedRomMetadata(&machine, rom_path.?);
     }
 
-    const resolved_timing = resolveTimingMode(machine.romMetadata(), cli.timing_mode);
-    const resolved_region = resolveConsoleRegion(machine.romMetadata());
-    machine.reset();
-    machine.setPalMode(resolved_timing.pal_mode);
-    machine.setConsoleIsOverseas(resolved_region.overseas);
-    std.debug.print("Timing mode: {s}\n", .{resolved_timing.description});
-    std.debug.print("Console region: {s}\n", .{resolved_region.description});
+    applyResolvedTimingAndRegion(&machine, cli.timing_mode);
     std.debug.print("CPU Reset complete.\n", .{});
     machine.debugDump();
     var current_rom_path = DialogPathCopy{};
@@ -3095,8 +3114,9 @@ pub fn main(init: std.process.Init) !void {
                                     .dpad_down => binding_editor.move(1),
                                     .south => binding_editor.beginCapture(),
                                     .east, .back => {
-                                        frontend_ui.overlay = .none;
+                                        frontend_ui.closeKeyboardEditor();
                                         binding_editor.close();
+                                        unified_config.save(&frontend_config, &input_bindings, config_file_path) catch {};
                                     },
                                     else => {},
                                 }
@@ -3110,7 +3130,7 @@ pub fn main(init: std.process.Init) !void {
                             .toast = &frontend_toast,
                             .frame_number = frontend_frame_counter,
                         };
-                        const explicit_state_path = if (current_rom_path.len != 0) current_rom_path.slice() else null;
+                        const explicit_state_path: ?[]const u8 = null;
                         switch (dispatchFrontendGamepadCommand(
                             handleFrontendGamepadInput(
                                 &frontend_ui,
@@ -3250,7 +3270,7 @@ pub fn main(init: std.process.Init) !void {
                             .toast = &frontend_toast,
                             .frame_number = frontend_frame_counter,
                         };
-                        const explicit_state_path = if (current_rom_path.len != 0) current_rom_path.slice() else null;
+                        const explicit_state_path: ?[]const u8 = null;
                         switch (dispatchFrontendGamepadCommand(
                             handleFrontendGamepadInput(
                                 &frontend_ui,
@@ -3547,12 +3567,18 @@ pub fn main(init: std.process.Init) !void {
                         .unhandled => {},
                     }
                     if (pressed and scancode == .f10) {
+                        if (frontend_ui.overlay == .dialog or frontend_ui.overlay == .home) continue;
                         if (frontend_ui.overlay == .debugger) {
                             debugger_state.active = false;
+                            debugger_state.stopRunning();
                             frontend_ui.overlay = .none;
-                        } else {
-                            debugger_state.active = true;
-                            frontend_ui.overlay = .debugger;
+                        } else if (frontend_ui.overlay == .none or frontend_ui.overlay == .pause) {
+                            if (machine.asGenesisConst() == null) {
+                                notifyFrontend(.{ .toast = &frontend_toast, .frame_number = frontend_frame_counter }, .failure, "DEBUGGER REQUIRES GENESIS", .{});
+                            } else {
+                                debugger_state.active = true;
+                                frontend_ui.overlay = .debugger;
+                            }
                         }
                         continue;
                     }
@@ -3589,6 +3615,12 @@ pub fn main(init: std.process.Init) !void {
 
                     if (pressed) {
                         if (hotkey_action) |action| {
+                            if (frontend_ui.overlay == .dialog and action != .quit and action != .toggle_fullscreen) {
+                                continue;
+                            }
+                            if (frontend_ui.overlay == .home and (action == .save_quick_state or action == .save_state_file or action == .reload_rom)) {
+                                continue;
+                            }
                             const notifications = FrontendNotifications{
                                 .toast = &frontend_toast,
                                 .frame_number = frontend_frame_counter,
@@ -3644,7 +3676,7 @@ pub fn main(init: std.process.Init) !void {
                                     if (frontend_ui.overlay != .home) {
                                         if (frontend_ui.overlay == .pause) {
                                             frontend_ui.resumeGame();
-                                        } else if (frontend_ui.overlay == .none or frontend_ui.overlay == .performance_hud) {
+                                        } else if (frontend_ui.overlay == .none) {
                                             frontend_ui.overlay = .pause;
                                             if (audio) |*a| {
                                                 // Record what was actually played, then drop the
@@ -3691,7 +3723,7 @@ pub fn main(init: std.process.Init) !void {
                                         &performance_hud,
                                         &performance_spike_log,
                                         &core_profile_frames_remaining,
-                                        frontend_ui.overlay != .performance_hud,
+                                        !frontend_ui.performance_hud_enabled,
                                     );
                                 },
                                 .reset_performance_hud => {
@@ -3831,6 +3863,7 @@ pub fn main(init: std.process.Init) !void {
                 );
             },
             .selected => |path| {
+                const return_overlay = frontend_ui.parent_overlay;
                 frontend_ui.overlay = .none;
                 frontend_ui.parent_overlay = .none;
                 loadRomIntoMachine(
@@ -3852,6 +3885,7 @@ pub fn main(init: std.process.Init) !void {
                         "FAILED TO LOAD {s}",
                         .{std.fs.path.basename(path.slice())},
                     );
+                    frontend_ui.overlay = return_overlay;
                     continue;
                 };
                 current_rom_path = path;
@@ -3876,14 +3910,13 @@ pub fn main(init: std.process.Init) !void {
         const emulation_paused = frontend_ui.emulationPaused();
         var frame_phases = PerformanceFramePhases{};
         var core_counters = CoreFrameCounters{};
-        var target_frame_ns: ?u64 = null;
-        const sample_core_counters = shouldSampleCoreCounters(frontend_ui.overlay == .performance_hud, frame_counter, core_profile_frames_remaining);
+        const sys = machine.systemType();
+        const target_frame_ns: ?u64 = if (sys == .sms or sys == .gg or sys == .sg1000)
+            smsFrameDurationNs(machine.palMode())
+        else
+            frameDurationNs(machine.palMode(), machine.frameMasterCycles());
+        const sample_core_counters = shouldSampleCoreCounters(frontend_ui.performance_hud_enabled, frame_counter, core_profile_frames_remaining);
         if (!emulation_paused) {
-            const sys = machine.systemType();
-            target_frame_ns = if (sys == .sms or sys == .gg or sys == .sg1000)
-                smsFrameDurationNs(machine.palMode())
-            else
-                frameDurationNs(machine.palMode(), machine.frameMasterCycles());
             const emulation_start = platform.Instant.now() catch frame_timer;
             if (sample_core_counters) {
                 machine.runFrameProfiled(&core_counters);
@@ -3891,7 +3924,7 @@ pub fn main(init: std.process.Init) !void {
                 machine.runFrame();
             }
             frame_phases.emulation_ns = (platform.Instant.now() catch emulation_start).since(emulation_start);
-        } else if (debugger_state.active and debugger_state.running_to_breakpoint) {
+        } else if (frontend_ui.overlay == .debugger and debugger_state.active and debugger_state.running_to_breakpoint) {
             // Run instructions until a breakpoint is hit or one frame's worth of
             // instructions have executed (to keep the UI responsive).
             if (machine.testing()) |tv| {
@@ -3905,7 +3938,7 @@ pub fn main(init: std.process.Init) !void {
                     }
                 }
             }
-        } else if (debugger_state.active and debugger_state.shouldStep()) {
+        } else if (frontend_ui.overlay == .debugger and debugger_state.active and debugger_state.shouldStep()) {
             if (machine.testing()) |tv| {
                 var testing_view = tv;
                 _ = testing_view.runCpuCycles(1);
@@ -4015,7 +4048,7 @@ pub fn main(init: std.process.Init) !void {
             if (current_rom_path.len != 0) current_rom_path.slice() else null,
             config_file_path,
         );
-        if (frontend_ui.overlay == .performance_hud) {
+        if (frontend_ui.performance_hud_enabled and frontend_ui.overlay == .none) {
             const perf_viewport = try zsdl3.getRenderViewport(renderer);
             try zsdl3.setRenderDrawBlendMode(renderer, .blend);
             try renderPerformanceHud(renderer, perf_viewport, &performance_hud);
@@ -4030,11 +4063,13 @@ pub fn main(init: std.process.Init) !void {
         zsdl3.renderPresent(renderer);
         frame_phases.present_call_ns = (platform.Instant.now() catch present_call_start).since(present_call_start);
 
-        frame_counter += 1;
+        if (!emulation_paused) {
+            frame_counter += 1;
+        }
         frontend_frame_counter += 1;
         const frame_now = platform.Instant.now() catch frame_timer;
         const work_elapsed = frame_now.since(frame_timer);
-        if (frame_counter > uncapped_boot_frames) {
+        if (emulation_paused or frame_counter > uncapped_boot_frames) {
             if (target_frame_ns) |frame_ns| {
                 if (work_elapsed < frame_ns) {
                     platform.sleep(frame_ns - work_elapsed);
@@ -4850,6 +4885,41 @@ test "audio playback shadow clamps to its mirror capacity instead of overflowing
     try std.testing.expectEqual(capacity, audio.playback_shadow_len);
     try std.testing.expectEqual(@as(i16, 4), audio.playback_shadow[0]);
     try std.testing.expectEqual(@as(i16, @intCast(capacity + 3)), audio.playback_shadow[audio.playback_shadow_len - 1]);
+}
+
+test "expansionHasAudibleSamples detects nonzero pwm, pcm, and cdda samples" {
+    const t = std.testing;
+    const ExpansionAudio = @import("audio/timing.zig").ExpansionAudio;
+    const silent_samples = [_][2]i16{.{ 0, 0 }};
+    const pwm_samples = [_][2]i16{ .{ 0, 0 }, .{ 12, -4 } };
+
+    const silent_exp = ExpansionAudio{ .pwm = &silent_samples };
+    const pwm_exp = ExpansionAudio{ .pwm = &pwm_samples };
+
+    try t.expect(!AudioInit.expansionHasAudibleSamples(.{
+        .master_cycles = 0,
+        .fm_frames = 0,
+        .psg_frames = 0,
+        .fm_start_remainder = 0,
+        .psg_start_remainder = 0,
+        .expansion = null,
+    }));
+    try t.expect(!AudioInit.expansionHasAudibleSamples(.{
+        .master_cycles = 0,
+        .fm_frames = 0,
+        .psg_frames = 0,
+        .fm_start_remainder = 0,
+        .psg_start_remainder = 0,
+        .expansion = &silent_exp,
+    }));
+    try t.expect(AudioInit.expansionHasAudibleSamples(.{
+        .master_cycles = 0,
+        .fm_frames = 0,
+        .psg_frames = 0,
+        .fm_start_remainder = 0,
+        .psg_start_remainder = 0,
+        .expansion = &pwm_exp,
+    }));
 }
 
 test "quick state helper saves and restores machine state" {

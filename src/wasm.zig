@@ -190,6 +190,7 @@ fn initWasmEmulator(alloc: std.mem.Allocator, raw_bytes: []const u8, system_hint
 }
 
 export fn sandopolis_alloc(len: usize) ?[*]u8 {
+    if (len == 0) return null;
     const slice = allocator.alloc(u8, len) catch return null;
     return slice.ptr;
 }
