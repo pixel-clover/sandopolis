@@ -488,10 +488,16 @@ fn handlePauseOverlayKey(
 fn handleGameInfoKey(
     ui: *FrontendUi,
     scancode: zsdl3.Scancode,
+    hotkey_action: ?InputBindings.HotkeyAction,
     pressed: bool,
 ) bool {
     if (ui.overlay != .game_info) return false;
     if (!pressed) return true;
+
+    if (hotkey_action == .toggle_game_info) {
+        ui.closeGameInfo();
+        return true;
+    }
 
     switch (scancode) {
         .escape, .i => {
@@ -518,11 +524,17 @@ fn handleSettingsKey(
     ui_font: *ui_render.Font,
     renderer: *zsdl3.Renderer,
     scancode: zsdl3.Scancode,
+    hotkey_action: ?InputBindings.HotkeyAction,
     pressed: bool,
     notifications: FrontendNotifications,
 ) bool {
     if (ui.overlay != .settings) return false;
     if (!pressed) return true;
+
+    if (hotkey_action == .open_settings) {
+        ui.closeSettings();
+        return true;
+    }
 
     switch (scancode) {
         .escape, .tab => {
@@ -2377,7 +2389,7 @@ fn renderSaveManagerOverlay(
 ) !void {
     const title = "SAVE MANAGER";
     const controls_a = "(DPAD) OR (LB) (RB) SLOT  (A) LOAD  (X) SAVE";
-    const controls_b = "(B) CLOSE  (Y) DELETE  [F2] [F4] [F3] [DEL] ALSO WORK";
+    const controls_b = "(B) CLOSE  (Y) DELETE  [F7] [F8] [F9] [DEL] ALSO WORK";
     const scale = overlayScale(viewport);
     const padding = 12.0 * scale;
     const summary_height = 9.0 * scale;
@@ -2618,7 +2630,7 @@ fn renderGameInfoOverlay(
     const stw: f32 = @floatFromInt(viewport.w);
     const sth: f32 = @floatFromInt(viewport.h);
     const panel_w = @min(max_width + padding * 2.0, stw);
-    const panel_h = @min(padding * 2.0 + 7.0 * scale + 5.0 * scale + line_height * total_rows, sth);
+    const panel_h = @min(padding * 2.0 + 7.0 * scale + 13.0 * scale + line_height * total_rows, sth);
     const panel = zsdl3.FRect{
         .x = @max(0.0, (stw - panel_w) * 0.5),
         .y = @max(0.0, (sth - panel_h) * 0.5),
@@ -2640,15 +2652,18 @@ fn renderGameInfoOverlay(
     );
 
     const text_x = panel.x + padding;
-    var y = panel.y + padding + 14.0 * scale;
+    try ui_render.drawDivider(renderer, text_x, panel.y + padding + 12.0 * scale, panel.w - padding * 2.0, UiColors.border_subtle);
+    var y = panel.y + padding + 17.0 * scale;
 
     for (lines[0..line_count]) |line| {
         try drawOverlayText(renderer, text_x, y, scale, value_color, line);
         y += line_height;
     }
 
-    y += line_height * 0.5;
-    try drawOverlayText(renderer, text_x, y, scale, UiColors.text_muted, footer);
+    y += 4.0 * scale;
+    try ui_render.drawDivider(renderer, text_x, y, panel.w - padding * 2.0, UiColors.border_subtle);
+    y += 5.0 * scale;
+    try drawOverlayText(renderer, panel.x + (panel.w - overlayTextWidth(footer, scale)) * 0.5, y, scale, UiColors.text_muted, footer);
 }
 
 fn renderSettingsOverlay(
@@ -3570,7 +3585,7 @@ pub fn main(init: std.process.Init) !void {
                     const keyboard_state = zsdl3.getKeyboardState();
                     const hotkey_binding = hotkeyBindingFromScancode(scancode, keyboard_state);
                     const hotkey_action = if (hotkey_binding) |binding| input_bindings.hotkeyForBinding(binding) else null;
-                    if (pressed and (hotkey_action != null or scancode == .f10) and !shouldTriggerHotkey(pressed, event.key.repeat)) continue;
+                    if (pressed and hotkey_action != null and !shouldTriggerHotkey(pressed, event.key.repeat)) continue;
                     const explicit_state_path = if (current_rom_path.len != 0) current_rom_path.slice() else null;
                     if (handleSettingsKey(
                         &frontend_ui,
@@ -3588,6 +3603,7 @@ pub fn main(init: std.process.Init) !void {
                         &ui_font,
                         renderer,
                         scancode,
+                        hotkey_action,
                         pressed,
                         .{ .toast = &frontend_toast, .frame_number = frontend_frame_counter },
                     )) {
@@ -3612,7 +3628,7 @@ pub fn main(init: std.process.Init) !void {
                     )) {
                         continue;
                     }
-                    if (handleGameInfoKey(&frontend_ui, scancode, pressed)) {
+                    if (handleGameInfoKey(&frontend_ui, scancode, hotkey_action, pressed)) {
                         continue;
                     }
                     if (handlePauseOverlayKey(
@@ -3665,7 +3681,7 @@ pub fn main(init: std.process.Init) !void {
                         .handled => continue,
                         .unhandled => {},
                     }
-                    if (pressed and scancode == .f10) {
+                    if (pressed and hotkey_action == .toggle_debugger) {
                         if (frontend_ui.overlay == .dialog or frontend_ui.overlay == .home) continue;
                         if (frontend_ui.overlay == .debugger) {
                             debugger_state.active = false;
@@ -3683,6 +3699,12 @@ pub fn main(init: std.process.Init) !void {
                     }
                     if (pressed and frontend_ui.overlay == .debugger and debugger_state.active) {
                         const consumed = switch (scancode) {
+                            .escape => blk: {
+                                debugger_state.active = false;
+                                debugger_state.stopRunning();
+                                frontend_ui.overlay = .none;
+                                break :blk true;
+                            },
                             .space => blk: {
                                 debugger_state.stepOnce();
                                 break :blk true;
@@ -3913,8 +3935,19 @@ pub fn main(init: std.process.Init) !void {
                                 .toggle_fullscreen => {
                                     setFullscreenEnabled(window, !fullscreenEnabled(window), notifications);
                                 },
+                                .open_settings => {
+                                    if (frontend_ui.overlay == .none or frontend_ui.overlay == .pause or frontend_ui.overlay == .home) {
+                                        frontend_ui.openSettings(&settings_menu);
+                                    }
+                                },
+                                .toggle_game_info => {
+                                    if (frontend_ui.overlay == .none or frontend_ui.overlay == .pause) {
+                                        frontend_ui.openGameInfo();
+                                    }
+                                },
                                 .quit => break :mainLoop,
                                 .open_keyboard_editor,
+                                .toggle_debugger,
                                 .save_quick_state,
                                 .load_quick_state,
                                 .save_state_file,
@@ -4678,8 +4711,8 @@ test "binding editor opens releases inputs and rebinds selected action" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     try std.testing.expectEqual(Overlay.keyboard_editor, ui.overlay);
@@ -4699,8 +4732,8 @@ test "binding editor opens releases inputs and rebinds selected action" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     try std.testing.expect(ui.overlay != .keyboard_editor);
@@ -4724,8 +4757,8 @@ test "binding editor clears hotkeys during capture" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     // Navigate to first hotkey entry (after all keyboard/gamepad sections + headers)
@@ -4754,8 +4787,8 @@ test "binding editor captures modifier hotkeys" {
         &machine,
         test_cfg_path,
         &test_frontend_cfg,
-        .f8,
-        .{ .input = .f8 },
+        .f4,
+        .{ .input = .f4 },
         true,
     ));
     const hotkey_base = 5 + InputBindings.player_count * InputBindings.all_actions.len * 2;
@@ -6188,23 +6221,69 @@ test "output path format matches expected pattern" {
 
 test "handleGameInfoKey opens from pause and closes with escape" {
     var ui = FrontendUi{ .overlay = .pause };
-    try std.testing.expect(!handleGameInfoKey(&ui, .i, true));
+    try std.testing.expect(!handleGameInfoKey(&ui, .i, null, true));
     try std.testing.expectEqual(Overlay.pause, ui.overlay);
 
     ui.openGameInfo();
     try std.testing.expectEqual(Overlay.game_info, ui.overlay);
 
-    try std.testing.expect(handleGameInfoKey(&ui, .a, true));
+    try std.testing.expect(handleGameInfoKey(&ui, .a, null, true));
     try std.testing.expectEqual(Overlay.game_info, ui.overlay);
 
-    try std.testing.expect(handleGameInfoKey(&ui, .escape, true));
+    try std.testing.expect(handleGameInfoKey(&ui, .escape, null, true));
     try std.testing.expectEqual(Overlay.pause, ui.overlay);
 }
 
-test "handleGameInfoKey closes with i key" {
+test "handleGameInfoKey closes with i key or toggle_game_info hotkey" {
     var ui = FrontendUi{ .overlay = .pause };
     ui.openGameInfo();
-    try std.testing.expect(handleGameInfoKey(&ui, .i, true));
+    try std.testing.expect(handleGameInfoKey(&ui, .i, null, true));
+    try std.testing.expectEqual(Overlay.pause, ui.overlay);
+
+    ui.openGameInfo();
+    try std.testing.expect(handleGameInfoKey(&ui, .i, .toggle_game_info, true));
+    try std.testing.expectEqual(Overlay.pause, ui.overlay);
+}
+
+test "handleSettingsKey closes on open_settings hotkey" {
+    const allocator = std.testing.allocator;
+    const rom: [0x400]u8 = @splat(0);
+    var machine = SystemMachine{ .genesis = try Machine.initFromRomBytes(allocator, rom[0..]) };
+    defer machine.deinit(allocator);
+    var ui = FrontendUi{ .overlay = .pause };
+    var settings = SettingsMenuState{};
+    var cfg = FrontendConfig{};
+    var perf = PerformanceHudState{};
+    var spike_log = PerformanceSpikeLogState{};
+    var core_profile: u32 = 0;
+    var audio_mode: AudioOutput.RenderMode = .normal;
+    var bindings = InputBindings.Bindings.defaults();
+    var ui_font = ui_render.Font{};
+    var dummy_renderer: usize = 0;
+    var dummy_window: usize = 0;
+
+    ui.openSettings(&settings);
+    try std.testing.expectEqual(Overlay.settings, ui.overlay);
+    try std.testing.expect(handleSettingsKey(
+        &ui,
+        &settings,
+        &cfg,
+        "test_sandopolis.cfg",
+        &perf,
+        &spike_log,
+        &core_profile,
+        @ptrFromInt(@intFromPtr(&dummy_window)),
+        null,
+        &audio_mode,
+        &bindings,
+        &machine,
+        &ui_font,
+        @ptrFromInt(@intFromPtr(&dummy_renderer)),
+        .f3,
+        .open_settings,
+        true,
+        .{},
+    ));
     try std.testing.expectEqual(Overlay.pause, ui.overlay);
 }
 

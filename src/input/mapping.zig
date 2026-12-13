@@ -44,6 +44,9 @@ pub const HotkeyAction = enum(u8) {
     screenshot,
     toggle_fullscreen,
     quit,
+    open_settings,
+    toggle_debugger,
+    toggle_game_info,
 };
 
 pub const KeyboardInput = enum(u8) {
@@ -52,6 +55,7 @@ pub const KeyboardInput = enum(u8) {
     left,
     right,
     a,
+    b,
     s,
     d,
     q,
@@ -59,6 +63,7 @@ pub const KeyboardInput = enum(u8) {
     e,
     r,
     f,
+    g,
     h,
     i,
     j,
@@ -68,11 +73,23 @@ pub const KeyboardInput = enum(u8) {
     n,
     o,
     p,
+    t,
     u,
+    y,
     z,
     x,
     c,
     v,
+    @"0",
+    @"1",
+    @"2",
+    @"3",
+    @"4",
+    @"5",
+    @"6",
+    @"7",
+    @"8",
+    @"9",
     @"return",
     tab,
     backspace,
@@ -168,6 +185,9 @@ pub const all_hotkey_actions = [_]HotkeyAction{
     .screenshot,
     .toggle_fullscreen,
     .quit,
+    .open_settings,
+    .toggle_debugger,
+    .toggle_game_info,
 };
 
 const actions = all_actions;
@@ -242,20 +262,23 @@ pub const Bindings = struct {
         bindings.setHotkeyWithModifiers(.restart_rom, .r, .{ .ctrl = true });
         bindings.setHotkeyWithModifiers(.reload_rom, .r, .{ .ctrl = true, .shift = true });
 
-        bindings.setHotkey(.save_quick_state, .f5);
-        bindings.setHotkey(.load_quick_state, .f7);
-        bindings.setHotkey(.save_state_file, .f2);
-        bindings.setHotkey(.load_state_file, .f4);
-        bindings.setHotkey(.next_state_slot, .f3);
-
         bindings.setHotkey(.toggle_help, .f1);
-        bindings.setHotkey(.open_keyboard_editor, .f8);
-        bindings.setHotkey(.toggle_performance_hud, .f6);
-        bindings.setHotkey(.reset_performance_hud, .f9);
+        bindings.setHotkey(.toggle_performance_hud, .f2);
+        bindings.setHotkeyWithModifiers(.reset_performance_hud, .f2, .{ .shift = true });
+        bindings.setHotkey(.open_settings, .f3);
+        bindings.setHotkey(.open_keyboard_editor, .f4);
+
+        bindings.setHotkey(.save_quick_state, .f5);
+        bindings.setHotkey(.load_quick_state, .f6);
+        bindings.setHotkey(.save_state_file, .f7);
+        bindings.setHotkey(.load_state_file, .f8);
+        bindings.setHotkey(.next_state_slot, .f9);
+        bindings.setHotkey(.toggle_debugger, .f10);
 
         bindings.setHotkey(.record_gif, .f12);
         bindings.setHotkeyWithModifiers(.record_wav, .f12, .{ .shift = true });
         bindings.setHotkeyWithModifiers(.screenshot, .f12, .{ .ctrl = true });
+        bindings.setHotkeyWithModifiers(.toggle_game_info, .i, .{ .ctrl = true });
 
         return bindings;
     }
@@ -980,4 +1003,40 @@ test "input bindings release mapped gamepad inputs for one port" {
     try testing.expect((io.pad[0] & Io.Button.Up) != 0);
     try testing.expect((io.pad[0] & Io.Button.A) != 0);
     try testing.expectEqual(@as(u16, 0), io.pad[1] & Io.Button.Up);
+}
+
+test "choice b default hotkeys and extended keyboard inputs round trip" {
+    const defaults = Bindings.defaults();
+    try testing.expectEqual(HotkeyBinding{ .input = .f1 }, defaults.hotkeyBinding(.toggle_help));
+    try testing.expectEqual(HotkeyBinding{ .input = .f2 }, defaults.hotkeyBinding(.toggle_performance_hud));
+    try testing.expectEqual(HotkeyBinding{ .input = .f2, .modifiers = .{ .shift = true } }, defaults.hotkeyBinding(.reset_performance_hud));
+    try testing.expectEqual(HotkeyBinding{ .input = .f3 }, defaults.hotkeyBinding(.open_settings));
+    try testing.expectEqual(HotkeyBinding{ .input = .f4 }, defaults.hotkeyBinding(.open_keyboard_editor));
+    try testing.expectEqual(HotkeyBinding{ .input = .f5 }, defaults.hotkeyBinding(.save_quick_state));
+    try testing.expectEqual(HotkeyBinding{ .input = .f6 }, defaults.hotkeyBinding(.load_quick_state));
+    try testing.expectEqual(HotkeyBinding{ .input = .f7 }, defaults.hotkeyBinding(.save_state_file));
+    try testing.expectEqual(HotkeyBinding{ .input = .f8 }, defaults.hotkeyBinding(.load_state_file));
+    try testing.expectEqual(HotkeyBinding{ .input = .f9 }, defaults.hotkeyBinding(.next_state_slot));
+    try testing.expectEqual(HotkeyBinding{ .input = .f10 }, defaults.hotkeyBinding(.toggle_debugger));
+    try testing.expectEqual(HotkeyBinding{ .input = .f11 }, defaults.hotkeyBinding(.toggle_fullscreen));
+    try testing.expectEqual(HotkeyBinding{ .input = .i, .modifiers = .{ .ctrl = true } }, defaults.hotkeyBinding(.toggle_game_info));
+
+    const parsed = try Bindings.parseContents(
+        \\keyboard.a = b
+        \\keyboard.b = g
+        \\keyboard.c = t
+        \\keyboard.x = y
+        \\keyboard.p2.a = 0
+        \\keyboard.p2.b = 9
+    );
+    try testing.expectEqual(@as(?KeyboardInput, .b), parsed.keyboardBinding(0, .a));
+    try testing.expectEqual(@as(?KeyboardInput, .g), parsed.keyboardBinding(0, .b));
+    try testing.expectEqual(@as(?KeyboardInput, .t), parsed.keyboardBinding(0, .c));
+    try testing.expectEqual(@as(?KeyboardInput, .y), parsed.keyboardBinding(0, .x));
+    try testing.expectEqual(@as(?KeyboardInput, .@"0"), parsed.keyboardBinding(1, .a));
+    try testing.expectEqual(@as(?KeyboardInput, .@"9"), parsed.keyboardBinding(1, .b));
+
+    var buf: [16]u8 = undefined;
+    try testing.expectEqualStrings("[0]", try keyboardInputDisplayName(buf[0..], .@"0"));
+    try testing.expectEqualStrings("[B]", try keyboardInputDisplayName(buf[0..], .b));
 }

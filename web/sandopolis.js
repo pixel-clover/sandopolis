@@ -34,19 +34,23 @@ const DEFAULT_KEY_MAP = Object.freeze({
     KeyS: "B",
     KeyD: "C",
     Enter: "Start",
-    KeyZ: "X",
-    KeyX: "Y",
-    KeyC: "Z",
+    KeyQ: "X",
+    KeyW: "Y",
+    KeyE: "Z",
+    KeyV: "Mode",
 });
 let keyMap = {...DEFAULT_KEY_MAP};
 
 const HOTKEYS = {
-    F5: "quickSave",
-    F8: "quickLoad",
-    F6: "save",
-    F9: "load",
-    F11: "fullscreen",
     F1: "help",
+    F2: "perf",
+    F3: "settings",
+    F5: "quickSave",
+    F6: "quickLoad",
+    F7: "save",
+    F8: "load",
+    F9: "nextSlot",
+    F11: "fullscreen",
 };
 
 // libchdr requests compressed bytes synchronously while the emulator runs.
@@ -170,7 +174,7 @@ async function init() {
         A: e.sandopolis_button_a(), B: e.sandopolis_button_b(),
         C: e.sandopolis_button_c(), Start: e.sandopolis_button_start(),
         X: e.sandopolis_button_x(), Y: e.sandopolis_button_y(),
-        Z: e.sandopolis_button_z(),
+        Z: e.sandopolis_button_z(), Mode: e.sandopolis_button_mode(),
     };
 
     document.getElementById("rom-input").addEventListener("change", onFileSelected);
@@ -220,11 +224,7 @@ async function init() {
     document.getElementById("slot-select").addEventListener("change", (ev) => {
         currentSlot = parseInt(ev.target.value);
     });
-    document.getElementById("settings-toggle").addEventListener("click", (ev) => {
-        const hidden = document.getElementById("settings-panel").classList.toggle("hidden");
-        ev.currentTarget.classList.toggle("active", !hidden);
-        ev.currentTarget.setAttribute("aria-expanded", String(!hidden));
-    });
+    document.getElementById("settings-toggle").addEventListener("click", toggleSettings);
     document.getElementById("theme-toggle").addEventListener("click", toggleTheme);
     document.getElementById("help-btn").addEventListener("click", toggleHelp);
     document.getElementById("help-close").addEventListener("click", toggleHelp);
@@ -238,19 +238,6 @@ async function init() {
         if (ev.target === ev.currentTarget) toggleHelp();
     });
     document.getElementById("error-dismiss").addEventListener("click", hideError);
-
-    // Close help on Escape
-    document.addEventListener("keydown", (ev) => {
-        if (ev.key === "Escape") {
-            if (helpOpen) {
-                toggleHelp();
-                ev.preventDefault();
-            } else if (aboutOpen) {
-                toggleAbout();
-                ev.preventDefault();
-            }
-        }
-    });
 
     // Fullscreen change handler
     document.addEventListener("fullscreenchange", onFullscreenChange);
@@ -585,7 +572,7 @@ window.addEventListener("resize", () => {
 
 // Keyboard remapping
 
-const REMAP_BUTTONS = ["Up", "Down", "Left", "Right", "A", "B", "C", "Start", "X", "Y", "Z"];
+const REMAP_BUTTONS = ["Up", "Down", "Left", "Right", "A", "B", "C", "Start", "X", "Y", "Z", "Mode"];
 
 function keyDisplayName(code) {
     if (!code) return "·";
@@ -1638,18 +1625,65 @@ function resumeFrame() {
 
 // Input
 
+function toggleSettings() {
+    const btn = document.getElementById("settings-toggle");
+    const hidden = document.getElementById("settings-panel").classList.toggle("hidden");
+    btn.classList.toggle("active", !hidden);
+    btn.setAttribute("aria-expanded", String(!hidden));
+}
+
+function nextSlot() {
+    currentSlot = (currentSlot % 3) + 1;
+    document.getElementById("slot-select").value = String(currentSlot);
+    saveSettings();
+    showToast(`Slot ${currentSlot}`);
+}
+
+function isEditableTarget(el) {
+    if (!el) return false;
+    const tag = el.tagName;
+    return tag === "INPUT" || tag === "SELECT" || tag === "TEXTAREA" || el.isContentEditable;
+}
+
 function onKeyDown(ev) {
+    if (activeRemapCleanup) return;
     if (HOTKEYS[ev.key]) {
         ev.preventDefault();
         if (ev.repeat) return;
         ({
+            help: toggleHelp,
+            perf: togglePerf,
+            settings: toggleSettings,
             quickSave,
             quickLoad,
             save: persistentSave,
             load: persistentLoad,
+            nextSlot,
             fullscreen: toggleFullscreen,
-            help: toggleHelp
         })[HOTKEYS[ev.key]]();
+        return;
+    }
+    if (ev.key === "Escape") {
+        if (helpOpen) {
+            toggleHelp();
+            ev.preventDefault();
+            return;
+        }
+        if (aboutOpen) {
+            toggleAbout();
+            ev.preventDefault();
+            return;
+        }
+        if (emu) {
+            ev.preventDefault();
+            if (!ev.repeat) togglePause();
+            return;
+        }
+    }
+    if (helpOpen || aboutOpen || isEditableTarget(ev.target)) return;
+    if (ev.code === "KeyM" && !ev.ctrlKey && !ev.altKey && !ev.metaKey && !keyMap[ev.code]) {
+        ev.preventDefault();
+        if (!ev.repeat) toggleAudio();
         return;
     }
     if (!emu) return;
@@ -1664,7 +1698,9 @@ function onKeyUp(ev) {
     if (!emu) return;
     const btn = keyMap[ev.code] || keyMap[ev.key];
     if (btn && BUTTONS[btn] !== undefined) {
-        ev.preventDefault();
+        if (!helpOpen && !aboutOpen && !isEditableTarget(ev.target)) {
+            ev.preventDefault();
+        }
         wasm.instance.exports.sandopolis_set_button(emu, 0, BUTTONS[btn], false);
     }
 }
@@ -1689,6 +1725,7 @@ const GAMEPAD_FACE_MAP = [
     [3, "Y"],     // Y → Genesis Y
     [4, "X"],     // LB → Genesis X
     [5, "Z"],     // RB → Genesis Z
+    [8, "Mode"],  // Back/Select → Genesis Mode
     [9, "Start"], // Menu/Start → Genesis Start
     [10, "Start"],// L3 → Genesis Start (alt)
 ];

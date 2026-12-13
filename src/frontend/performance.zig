@@ -456,7 +456,7 @@ pub fn renderHud(renderer: *zsdl3.Renderer, viewport: zsdl3.Rect, perf: *const H
         try std.fmt.bufPrint(&line_buffers[10], "ABK 0 AOV {d}", .{overflow_events})
     else
         "ABK OFF AOV OFF";
-    lines[11] = "F9 RESET";
+    lines[11] = "SHIFT+F2 RESET";
 
     var max_width = ui.textWidth(title, scale);
     for (lines) |line| {

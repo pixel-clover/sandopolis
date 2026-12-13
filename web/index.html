@@ -1334,7 +1334,7 @@
     <div class="action-row">
         <div class="btn-group tone-audio">
             <span class="btn-group-label">Audio</span>
-            <button id="audio-toggle" title="Toggle audio output on or off">ON</button>
+            <button id="audio-toggle" title="Toggle audio output on or off [M]">ON</button>
             <input class="vol-slider" id="master-volume" max="100" min="0" step="5" title="Master volume level" type="range"
                    value="70">
             <span class="vol-label" id="master-volume-label">70%</span>
@@ -1342,17 +1342,17 @@
         <div class="btn-group tone-save">
             <span class="btn-group-label">Quick Save</span>
             <button id="btn-quick-save" title="Quick save to memory [F5]">Save</button>
-            <button id="btn-quick-load" title="Quick load from memory [F8]">Load</button>
+            <button id="btn-quick-load" title="Quick load from memory [F6]">Load</button>
         </div>
         <div class="btn-group tone-save">
             <span class="btn-group-label">State Slot</span>
-            <select id="slot-select" title="Select save state slot (1-3)">
+            <select id="slot-select" title="Select save state slot (1-3) [F9]">
                 <option value="1">1</option>
                 <option value="2">2</option>
                 <option value="3">3</option>
             </select>
-            <button id="btn-save" title="Save state to selected slot [F6]">Save</button>
-            <button id="btn-load" title="Load state from selected slot [F9]">Load</button>
+            <button id="btn-save" title="Save state to selected slot [F7]">Save</button>
+            <button id="btn-load" title="Load state from selected slot [F8]">Load</button>
         </div>
     </div>
     <div class="action-row">
@@ -1366,8 +1366,8 @@
         </div>
         <div class="btn-group tone-system">
             <span class="btn-group-label">System</span>
-            <button aria-expanded="false" id="settings-toggle" title="Settings">Settings</button>
-            <button aria-pressed="false" id="perf-toggle" title="Performance">Perf</button>
+            <button aria-expanded="false" id="settings-toggle" title="Settings [F3]">Settings</button>
+            <button aria-pressed="false" id="perf-toggle" title="Performance [F2]">Perf</button>
         </div>
         <div class="btn-group tone-info push-right">
             <span class="btn-group-label">Info</span>
@@ -1439,14 +1439,14 @@
         <div class="help-columns">
             <div>
                 <h4>KEYBOARD</h4>
-                <div class="help-row">[Arrows] D-Pad</div>
-                <div class="help-row">[Enter] Start</div>
-                <div class="help-row">[Z] X &nbsp;[X] Y &nbsp;[C] Z</div>
-                <div class="help-row">[A] A &nbsp;[S] B &nbsp;[D] C</div>
+                <div class="help-row">[Arrows] D-Pad &nbsp;[Enter] Start</div>
+                <div class="help-row">[Q] X &nbsp;[W] Y &nbsp;[E] Z</div>
+                <div class="help-row">[A] A &nbsp;[S] B &nbsp;[D] C &nbsp;[V] Mode</div>
                 <h4>HOTKEYS</h4>
-                <div class="help-row">[F5] Quick Save &nbsp;[F8] Quick Load</div>
-                <div class="help-row">[F6] Slot Save &nbsp;[F9] Slot Load</div>
-                <div class="help-row">[F11] Fullscreen &nbsp;[F1] Help</div>
+                <div class="help-row">[F1] Help &nbsp;[F2] Perf &nbsp;[F3] Settings</div>
+                <div class="help-row">[F5] Quick Save &nbsp;[F6] Quick Load</div>
+                <div class="help-row">[F7] Slot Save &nbsp;[F8] Slot Load &nbsp;[F9] Next Slot</div>
+                <div class="help-row">[F11] Fullscreen &nbsp;[Esc] Pause &nbsp;[M] Mute</div>
                 <h4>SEGA CD</h4>
                 <div class="help-row">Upload BIOS files in Settings; they stay in this browser.</div>
                 <div class="help-row">Select a standalone .chd, an .iso, or a .cue and its .bin together.</div>
@@ -1461,7 +1461,7 @@
                 <div class="help-row">(LB) <img alt="X" class="genesis-btn" src="img/x.png"> &nbsp;(RB) <img
                     alt="Z" class="genesis-btn" src="img/z.png"> &nbsp;(Y) <img alt="Y" class="genesis-btn"
                                                                                 src="img/y.png"></div>
-                <div class="help-row">(Start) <img alt="Start" class="genesis-btn" src="img/start.png"> &nbsp;(D-Pad)
+                <div class="help-row">(Start) <img alt="Start" class="genesis-btn" src="img/start.png"> &nbsp;(Back) Mode &nbsp;(D-Pad)
                     Movement
                 </div>
             </div>

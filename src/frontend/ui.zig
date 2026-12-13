@@ -127,9 +127,10 @@ pub const pause_left_sections = [_]MenuSection{
     .{
         .header = "SYSTEM",
         .items = &[_]OverlayLine{
+            .{ .hotkey = .{ .action = .open_settings, .label = "SETTINGS" } },
             .{ .hotkey = .{ .action = .open_keyboard_editor, .label = "INPUT EDITOR" } },
             .{ .hotkey = .{ .action = .toggle_performance_hud, .label = "PERFORMANCE HUD" } },
-            .{ .text = "[I] GAME INFO" },
+            .{ .hotkey = .{ .action = .toggle_game_info, .label = "GAME INFO" } },
             .{ .hotkey = .{ .action = .toggle_help, .label = "HELP" } },
         },
     },
@@ -164,6 +165,10 @@ pub const help_left_sections = [_]MenuSection{
         .items = &[_]OverlayLine{
             .{ .hotkey = .{ .action = .toggle_fullscreen, .label = "FULLSCREEN" } },
             .{ .hotkey = .{ .action = .toggle_performance_hud, .label = "PERFORMANCE HUD" } },
+            .{ .hotkey = .{ .action = .reset_performance_hud, .label = "RESET PERF HUD" } },
+            .{ .hotkey = .{ .action = .open_settings, .label = "SETTINGS" } },
+            .{ .hotkey = .{ .action = .open_keyboard_editor, .label = "INPUT EDITOR" } },
+            .{ .hotkey = .{ .action = .toggle_game_info, .label = "GAME INFO" } },
             .{ .hotkey = .{ .action = .quit, .label = "QUIT" } },
         },
     },
@@ -183,7 +188,7 @@ pub const help_right_sections = [_]MenuSection{
     .{
         .header = "DEBUG AND CAPTURE",
         .items = &[_]OverlayLine{
-            .{ .text = "[F10] OPEN DEBUGGER" },
+            .{ .hotkey = .{ .action = .toggle_debugger, .label = "DEBUGGER" } },
             .{ .hotkey = .{ .action = .record_gif, .label = "RECORD GIF" } },
             .{ .hotkey = .{ .action = .record_wav, .label = "RECORD WAV" } },
             .{ .hotkey = .{ .action = .screenshot, .label = "SCREENSHOT" } },
@@ -927,9 +932,9 @@ pub fn renderKeyboardEditorOverlay(
 ) !void {
     const title = "INPUT EDITOR";
     const controls = if (editor.capture_mode and editor.capture_gamepad)
-        "PRESS (A) GAMEPAD BUTTON  [ESC] CANCEL  [DEL] CLEAR"
+        "PRESS A GAMEPAD BUTTON  [ESC] CANCEL  [DEL] CLEAR"
     else if (editor.capture_mode)
-        "PRESS (A) KEY  [ESC] CANCEL  [DEL] CLEAR"
+        "PRESS A KEY  [ESC] CANCEL  [DEL] CLEAR"
     else
         "[UP/DOWN] MOVE  [ENTER] REBIND  [F5] SAVE  [ESC] CLOSE";
     const scale = overlayScale(viewport);

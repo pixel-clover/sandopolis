@@ -249,10 +249,10 @@ pub fn render(
     const footer_y = panel_y + panel_h - padding - line_h;
     try ui.drawDivider(renderer, content_x, footer_y - 3.5 * scale, content_w, ui.Colors.border_subtle);
     const footer_text = switch (state.tab) {
-        .cpu => "[SPC] STEP [B] BRK [G] RUN [F10] CLOSE [TAB] TABS",
-        .memory => "[F10] CLOSE  [TAB] TABS  [PGUP/DN] SCROLL",
-        .vdp => "[F10] CLOSE  [TAB] TABS  [SPACE] STEP",
-        .tiles => "[F10] CLOSE  [TAB] TABS  [PGUP/DN] PAGE",
+        .cpu => "[SPC] STEP [B] BRK [G] RUN [TAB] TABS [ESC] CLOSE",
+        .memory => "[PGUP/DN] SCROLL  [TAB] TABS  [ESC] CLOSE",
+        .vdp => "[SPC] STEP  [TAB] TABS  [ESC] CLOSE",
+        .tiles => "[PGUP/DN] PAGE  [TAB] TABS  [ESC] CLOSE",
     };
     try ui.drawText(renderer, content_x, footer_y, scale, ui.Colors.text_muted, footer_text);
 }

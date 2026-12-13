@@ -517,6 +517,9 @@ export fn sandopolis_button_y() u16 {
 export fn sandopolis_button_z() u16 {
     return Io.Button.Z;
 }
+export fn sandopolis_button_mode() u16 {
+    return Io.Button.Mode;
+}
 
 fn makeGenesisRom(alloc: std.mem.Allocator, stack_pointer: u32, program_counter: u32, program: []const u8) ![]u8 {
     const rom_len = @max(@as(usize, 0x4000), 0x0200 + program.len);
