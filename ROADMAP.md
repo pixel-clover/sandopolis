@@ -78,7 +78,7 @@ This document outlines the features implemented in Sandopolis emulator and the f
 - [x] GIF animation recording, WAV audio recording, and BMP screenshot capture
 - [x] WAV recording correctness (SMS and Game Gear audio captured, pause no longer flushes unplayed audio into an active recording)
 - [x] Quick-load and save-manager slot consistency after a cross-game quick-state load
-- [x] Save-state previews/screenshots and pause the flow
+- [x] Save-state previews/screenshots and pause flow
 - [x] EA 4-Way Play multitap adapter (4-player support)
 - [x] Sega Mouse peripheral support with 8-nibble TH-toggle protocol
 - [x] 6-button controller TH counter reset timing edge cases (pull-up transition counting, mid-identification timeout)
@@ -116,9 +116,9 @@ This document outlines the features implemented in Sandopolis emulator and the f
 
 - [x] Browser/WebAssembly build with Canvas rendering, keyboard input, and Web Audio playback (`zig build wasm`, `web/`)
 - [x] Browser save states with IndexedDB persistence and in-memory quick save/load
-- [x] Browser settings panel with audio mode, PSG volume, 3-band equalizer, controller type, aspect ratio, and CRT screen effect
+- [x] Browser settings panel with aspect ratio, scaling, controller type, Sega CD and Sega 32X BIOS uploads, and keyboard remapping
 - [x] Browser gamepad support with standard and raw mapping fallback (2 players)
-- [x] Browser performance HUD, about panel, and Genesis/Zig-themed UI with light/dark modes
+- [x] Browser performance HUD, about panel, and unified desktop and web Sanzo Wada theme (Palettes 255 and 343) with light/dark modes
 - [x] Docker image for Sandopolis Web (`Dockerfile`, published to GHCR)
 - [x] Libretro core packaging (`zig build libretro`, shared library with all 25 API functions)
 - [x] Libretro XRGB8888 pixel format negotiation and reload handling (fixes garbled video in RetroArch)
@@ -127,6 +127,7 @@ This document outlines the features implemented in Sandopolis emulator and the f
 - [x] Frontend decoupling: all three frontends (SDL, wasm, libretro) drive the emulator through the shared `SystemMachine` facade, including
   unified button mapping and magic-dispatched save-state serialization (`saveStateToBuffer`/`loadStateFromBuffer`)
 - [x] Browser keyboard remapping UI with localStorage persistence and duplicate-swap
+- [x] Unified keyboard and hotkey defaults across desktop and web, including 6-button Mode support in WASM and browser input
 - [x] Browser integer scaling mode (whole-pixel multiples)
 - [x] Desktop integer scaling and pixel-perfect aspect ratio correction (nearest-neighbor texture filtering)
 - [x] Tooltip help text on web controls and context-sensitive hint line in desktop settings
@@ -147,6 +148,7 @@ This document outlines the features implemented in Sandopolis emulator and the f
 - [x] Sega CD validation against real BIOS/disc images (regression tests skip until `roms/bios/` and `roms/cd/` are present)
 - [x] 32X subsystem support: native Zig dual SH-2 cores (with 4 KB cache, DIVU, DMAC, FRT, WDT, INTC), 32X system registers, 256 KB SDRAM, 32X VDP
   with Genesis priority compositing, PWM audio, `SND32XST` save states, and BIOS plumbing in all three frontends
+- [x] Sega 32X validation against real BIOS/ROM images (optional regression tests skip when local `roms/` files are absent)
 - [ ] Sega Pico subsystem support
 - [ ] Cheat code support (Game Genie and Action Replay)
 - [ ] Lock-on cartridge emulation (like Sonic & Knuckles)

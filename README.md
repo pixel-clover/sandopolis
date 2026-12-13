@@ -155,7 +155,7 @@ Flags:
 > - For Sandopolis web, upload the BIOS files through the `Settings` menu. You need to do it only one time normally, and the files will be kept in the
     browser you're using.
 >
-> Sega 32X ROMs (`.32x`) also needs the three 32X BIOS files (`32X_G_BIOS.BIN`, `32X_M_BIOS.BIN`, and `32X_S_BIOS.BIN`). Place them in the same `bios`
+> Sega 32X ROMs (`.32x`) also need the three 32X BIOS files (`32X_G_BIOS.BIN`, `32X_M_BIOS.BIN`, and `32X_S_BIOS.BIN`). Place them in the same `bios`
 > directory (or set `s32x.bios_g`, `s32x.bios_m`, and `s32x.bios_s` in `sandopolis.cfg`), in the Libretro system directory, or upload them in the
 > browser's `Settings` menu.
 
@@ -184,6 +184,7 @@ This project is licensed under the MIT License (see [LICENSE](LICENSE)).
     * [JetBrains Mono](https://github.com/JetBrains/JetBrainsMono) for the monospace font used in the frontend
     * [Test ROMs](https://techdocs.exodusemulator.com/Console/SegaMegaDrive/Software.html#test-roms) for testing
     * [Libretro overlays](https://github.com/libretro/common-overlays) for the frontend overlays
+    * [DCC skill](https://github.com/habedi/dcc-skill) for the desktop and web UI color palettes
 
 #### Reference Implementations
 

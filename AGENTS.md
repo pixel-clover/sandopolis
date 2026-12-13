@@ -1,14 +1,14 @@
 # AGENTS.md
 
 Sandopolis is a Sega emulator written in Zig and C.
-It supports Genesis, Sega CD, Master System, Game Gear, and SG-1000.
+It supports Genesis, Sega CD, Sega 32X, Master System, Game Gear, and SG-1000.
 Prioritize emulation correctness and compatibility, then clear timing, maintainable subsystem boundaries, and performance.
 
 ## Architecture
 
 - Keep emulator state on the instance that owns it. Avoid new mutable globals. Keep changes focused and comment only on non-obvious hardware behavior
   or timing.
-- Keep SDL code in `src/main.zig` and `src/frontend/`, and Sega CD emulation in `src/scd/`. Desktop, WebAssembly, and Libretro frontends drive the
+- Keep SDL code in `src/main.zig` and `src/frontend/`, Sega CD emulation in `src/scd/`, and Sega 32X emulation in `src/s32x/`. Desktop, WebAssembly, and Libretro frontends drive the
   core through `SystemMachine`. Add missing operations to the facade. Reserve `asGenesis()` for Genesis-only features.
 - Expose public operations through `src/api.zig` and the `Machine` facade in `src/public/`. Keep raw coordination types such as `Bus`, `Cpu`, `Vdp`,
   and `Z80` internal.
@@ -50,7 +50,7 @@ then make the smallest fix and refactor with the test passing. Run the narrowest
 | Frontend helpers or UI state     | `zig build test-frontend`        |
 | Manual desktop behavior          | `zig build run -- <path-to-rom>` |
 | Core or WebAssembly code         | `zig build wasm`                 |
-| Browser frontend                 | `make web-serve`                 |
+| Browser frontend                 | `make web-serve` and `node web/audio-worklet.test.mjs` |
 | API documentation or docs build  | `zig build docs --prefix .`      |
 | Makefile or contributor workflow | `make test` and `make docs`      |
 
