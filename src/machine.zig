@@ -282,6 +282,11 @@ pub const Machine = struct {
             const b = self.machine.s32x orelse return 0;
             return b.vdp.frame_swap_count;
         }
+
+        pub fn s32xBitmapMode(self: *const TestingConstView) u2 {
+            const b = self.machine.s32x orelse return 0;
+            return b.vdp.bitmap_mode;
+        }
     };
 
     bus: Bus,

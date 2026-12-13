@@ -46,7 +46,7 @@ pub fn execute(cpu: *Sh2, bus: anytype, opcode: u16, curr_pc: u32, in_delay_slot
         },
         0x8 => return exec8(cpu, bus, opcode, n, m, imm8, curr_pc, in_delay_slot),
         0x9 => {
-            const addr = (curr_pc +% 4) +% (@as(u32, imm8) << 1);
+            const addr = cpu.next_pc +% (@as(u32, imm8) << 1);
             cpu.r[n] = sext16(cpu.read16(bus, addr));
             return 1;
         },
@@ -67,7 +67,7 @@ pub fn execute(cpu: *Sh2, bus: anytype, opcode: u16, curr_pc: u32, in_delay_slot
         },
         0xC => return execC(cpu, bus, opcode, imm8, curr_pc),
         0xD => {
-            const addr = ((curr_pc +% 4) & ~@as(u32, 3)) +% (@as(u32, imm8) << 2);
+            const addr = (cpu.next_pc & ~@as(u32, 3)) +% (@as(u32, imm8) << 2);
             cpu.r[n] = cpu.read32(bus, addr);
             return 1;
         },
@@ -678,7 +678,7 @@ fn execC(cpu: *Sh2, bus: anytype, opcode: u16, imm8: u8, curr_pc: u32) u32 {
         0x4 => cpu.r[0] = sext8(cpu.read8(bus, cpu.gbr +% imm32)),
         0x5 => cpu.r[0] = sext16(cpu.read16(bus, cpu.gbr +% (imm32 << 1))),
         0x6 => cpu.r[0] = cpu.read32(bus, cpu.gbr +% (imm32 << 2)),
-        0x7 => cpu.r[0] = ((curr_pc +% 4) & ~@as(u32, 3)) +% (imm32 << 2),
+        0x7 => cpu.r[0] = (cpu.next_pc & ~@as(u32, 3)) +% (imm32 << 2),
         0x8 => cpu.sr.t = (cpu.r[0] & imm32) == 0,
         0x9 => cpu.r[0] &= imm32,
         0xA => cpu.r[0] ^= imm32,
@@ -1074,4 +1074,75 @@ test "sh2 internal io 8-bit intc, 16-bit ccr, ubc, dmac, and dvcr writes" {
     // 16-bit DVCR write at 0xFFFFFF08.
     cpu.writeInternal16(0xFFFF_FF08, 0x0002);
     try t.expectEqual(@as(u32, 0x0002), cpu.readInternal32(0xFFFF_FF08));
+}
+
+test "sh2 pc-relative loads and mova resolve relative to target in delay slot" {
+    const t = std.testing;
+    var bus = TestBus{};
+    bus.setupReset(0x0100, 0x8000);
+
+    // Normal (non-delay-slot) PC-relative instructions at 0x0100..0x0106:
+    // - 0x0100: MOV.W @(0x04, PC), R1 -> (0x0100 + 4) + (0x04 << 1) = 0x010C
+    // - 0x0102: MOV.L @(0x03, PC), R2 -> ((0x0102 + 4) & ~3) + (0x03 << 2) = 0x0110
+    // - 0x0104: MOVA  @(0x04, PC), R0 -> ((0x0104 + 4) & ~3) + (0x04 << 2) = 0x0118
+    // - 0x0106: BRA 0x0200 (disp = (0x0200 - (0x0106 + 4)) >> 1 = 0x7B)
+    // - 0x0108 (delay slot): MOV.W @(0x02, PC), R3 -> (0x0200 + 2) + (0x02 << 1) = 0x0206
+    // At 0x0200:
+    // - 0x0200: BRA 0x0300 (disp = (0x0300 - (0x0200 + 4)) >> 1 = 0x7E)
+    // - 0x0202 (delay slot): MOV.L @(0x01, PC), R4 -> ((0x0300 + 2) & ~3) + (0x01 << 2) = 0x0304
+    // At 0x0300:
+    // - 0x0300: BRA 0x0400 (disp = (0x0400 - (0x0300 + 4)) >> 1 = 0x7E)
+    // - 0x0302 (delay slot): MOVA @(0x02, PC), R0 -> ((0x0400 + 2) & ~3) + (0x02 << 2) = 0x0408
+    bus.loadProgram(0x0100, &.{
+        0x9104, // MOV.W @(4, PC), R1
+        0xD203, // MOV.L @(3, PC), R2
+        0xC704, // MOVA  @(4, PC), R0
+        0xA07B, // BRA 0x0200
+        0x9302, // (delay slot) MOV.W @(2, PC), R3
+    });
+    bus.writeWord(0x010C, 0x8001); // sign-extends to 0xFFFF_8001
+    bus.writeWord(0x0110, 0xDEAD); // decoy for wrong delay-slot MOV.W (0x0108+4+4=0x0110)
+    bus.writeLong(0x0110, 0xCAFE_BABE);
+
+    bus.loadProgram(0x0200, &.{
+        0xA07E, // BRA 0x0300
+        0xD401, // (delay slot) MOV.L @(1, PC), R4
+    });
+    bus.writeWord(0x0206, 0x0FF9);
+    bus.writeLong(0x0208, 0x1111_2222); // decoy for wrong delay-slot MOV.L
+
+    bus.loadProgram(0x0300, &.{
+        0xA07E, // BRA 0x0400
+        0xC702, // (delay slot) MOVA @(2, PC), R0
+    });
+    bus.writeLong(0x0304, 0x1234_5678);
+
+    var cpu = Sh2{};
+    cpu.reset(&bus);
+
+    // Step normal MOV.W, MOV.L, MOVA
+    _ = cpu.step(&bus);
+    try t.expectEqual(@as(u32, 0xFFFF_8001), cpu.r[1]);
+    _ = cpu.step(&bus);
+    try t.expectEqual(@as(u32, 0xCAFE_BABE), cpu.r[2]);
+    _ = cpu.step(&bus);
+    try t.expectEqual(@as(u32, 0x0118), cpu.r[0]);
+
+    // Step BRA 0x0200 + delay-slot MOV.W
+    _ = cpu.step(&bus);
+    _ = cpu.step(&bus);
+    try t.expectEqual(@as(u32, 0x0200), cpu.pc);
+    try t.expectEqual(@as(u32, 0x0FF9), cpu.r[3]);
+
+    // Step BRA 0x0300 + delay-slot MOV.L
+    _ = cpu.step(&bus);
+    _ = cpu.step(&bus);
+    try t.expectEqual(@as(u32, 0x0300), cpu.pc);
+    try t.expectEqual(@as(u32, 0x1234_5678), cpu.r[4]);
+
+    // Step BRA 0x0400 + delay-slot MOVA
+    _ = cpu.step(&bus);
+    _ = cpu.step(&bus);
+    try t.expectEqual(@as(u32, 0x0400), cpu.pc);
+    try t.expectEqual(@as(u32, 0x0408), cpu.r[0]);
 }

@@ -111,6 +111,7 @@ pub const Emulator = struct {
     pub fn initS32xFromPaths(allocator: std.mem.Allocator, bios_dir: []const u8, rom_path: []const u8) !Emulator {
         const s32x_bios = @import("../s32x/bios.zig");
         const rom_loader = @import("../rom_loader.zig");
+        const rom_metadata = @import("../rom_metadata.zig");
         var bios = try s32x_bios.loadFromDirectory(allocator, bios_dir);
         defer bios.deinit(allocator);
 
@@ -122,6 +123,11 @@ pub const Emulator = struct {
         state.* = .{
             .machine = try internal_machine.Machine.initS32x(allocator, rom_bytes, bios.asSet()),
         };
+        const metadata = state.machine.romMetadata();
+        const timing = rom_metadata.resolveTimingMode(metadata, .auto);
+        const reg = rom_metadata.resolveConsoleRegion(metadata);
+        state.machine.setPalMode(timing.pal_mode);
+        state.machine.setConsoleIsOverseas(reg.overseas);
         state.machine.reset();
         return .{ .handle = state };
     }
@@ -140,6 +146,10 @@ pub const Emulator = struct {
 
     pub fn s32xFrameSwapCount(self: *const Emulator) u32 {
         return self.handle.machine.testingConst().s32xFrameSwapCount();
+    }
+
+    pub fn s32xBitmapMode(self: *const Emulator) u2 {
+        return self.handle.machine.testingConst().s32xBitmapMode();
     }
 
     fn discSheetForImage(bytes: []const u8) ?[]const u8 {

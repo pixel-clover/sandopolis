@@ -611,7 +611,7 @@ pub const S32xBoard = struct {
                 return;
             }
             if (addr >= 0x0600_0000 and addr < 0x0800_0000) {
-                const idx: usize = @intCast(addr & (sdram_bytes - 2));
+                const idx: usize = @intCast(addr & @as(u32, sdram_bytes - 2));
                 b.sdram[idx] = @truncate(value >> 8);
                 b.sdram[idx + 1] = @truncate(value);
             }

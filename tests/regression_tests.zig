@@ -1725,6 +1725,8 @@ test "32x doom boots past bios and renders frames" {
     try testing.expect(emulator.s32xAdapterEnabled());
     try testing.expect(emulator.s32xMasterPc() >= 0x0200_0000);
     try testing.expect(emulator.s32xSlavePc() >= 0x0200_0000);
+    try testing.expect(emulator.s32xFrameSwapCount() > 0);
+    try testing.expect(emulator.s32xBitmapMode() != 0);
     try testing.expect(countUniqueFramebufferColors(emulator.framebuffer(), 8) > 1);
 }
 
@@ -1732,10 +1734,12 @@ test "32x after burner complete boots past bios and renders frames" {
     var emulator = (try openS32xOrSkip(s32x_after_burner_rom)) orelse return error.SkipZigTest;
     defer emulator.deinit(testing.allocator);
 
-    emulator.runFramesDiscardingAudio(180);
+    emulator.runFramesDiscardingAudio(420);
 
     try testing.expect(emulator.s32xAdapterEnabled());
     try testing.expect(emulator.s32xMasterPc() >= 0x0200_0000);
     try testing.expect(emulator.s32xSlavePc() >= 0x0200_0000);
+    try testing.expect(emulator.s32xFrameSwapCount() > 0);
+    try testing.expect(emulator.s32xBitmapMode() != 0);
     try testing.expect(countUniqueFramebufferColors(emulator.framebuffer(), 8) > 1);
 }
