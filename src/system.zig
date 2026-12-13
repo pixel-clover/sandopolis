@@ -9,6 +9,8 @@ pub const SystemType = enum {
     sg1000,
     /// Mega-CD / Sega CD disc image (CUE/BIN or ISO) run through the CD BIOS.
     segacd,
+    /// Sega 32X cartridge ROM.
+    s32x,
 };
 
 /// Signature at the start of a Sega CD data track's first sector
@@ -34,6 +36,9 @@ pub fn detectSystem(rom: []const u8) SystemType {
         };
     }
     if (isSegaCdDiscImage(rom)) return .segacd;
+    // 32X ROMs have "SEGA 32X" at offset 0x100 or "MARS" at offset 0x3C0.
+    if (rom.len >= 0x108 and std.mem.eql(u8, rom[0x100..0x108], "SEGA 32X")) return .s32x;
+    if (rom.len >= 0x3C4 and std.mem.eql(u8, rom[0x3C0..0x3C4], "MARS")) return .s32x;
     // Genesis ROMs have "SEGA" at offset 0x100
     if (rom.len >= 0x104 and std.mem.eql(u8, rom[0x100..0x104], "SEGA")) return .genesis;
     return .genesis;
@@ -50,6 +55,7 @@ pub fn detectSystemFromExtension(path: []const u8) ?SystemType {
     if (std.ascii.eqlIgnoreCase(ext, ".cue")) return .segacd;
     if (std.ascii.eqlIgnoreCase(ext, ".iso")) return .segacd;
     if (std.ascii.eqlIgnoreCase(ext, ".chd")) return .segacd;
+    if (std.ascii.eqlIgnoreCase(ext, ".32x")) return .s32x;
     return null;
 }
 

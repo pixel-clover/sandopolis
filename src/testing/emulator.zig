@@ -107,6 +107,41 @@ pub const Emulator = struct {
         return self.handle.machine.scd.?.sub_instructions;
     }
 
+    /// Sega 32X from a BIOS directory and a ROM file (raw or .zip).
+    pub fn initS32xFromPaths(allocator: std.mem.Allocator, bios_dir: []const u8, rom_path: []const u8) !Emulator {
+        const s32x_bios = @import("../s32x/bios.zig");
+        const rom_loader = @import("../rom_loader.zig");
+        var bios = try s32x_bios.loadFromDirectory(allocator, bios_dir);
+        defer bios.deinit(allocator);
+
+        const rom_bytes = try rom_loader.readRomFile(allocator, rom_path, 8 * 1024 * 1024);
+        defer allocator.free(rom_bytes);
+
+        const state = try allocator.create(State);
+        errdefer allocator.destroy(state);
+        state.* = .{
+            .machine = try internal_machine.Machine.initS32x(allocator, rom_bytes, bios.asSet()),
+        };
+        state.machine.reset();
+        return .{ .handle = state };
+    }
+
+    pub fn s32xAdapterEnabled(self: *const Emulator) bool {
+        return self.handle.machine.testingConst().s32xAdapterEnabled();
+    }
+
+    pub fn s32xMasterPc(self: *const Emulator) u32 {
+        return self.handle.machine.testingConst().s32xMasterPc();
+    }
+
+    pub fn s32xSlavePc(self: *const Emulator) u32 {
+        return self.handle.machine.testingConst().s32xSlavePc();
+    }
+
+    pub fn s32xFrameSwapCount(self: *const Emulator) u32 {
+        return self.handle.machine.testingConst().s32xFrameSwapCount();
+    }
+
     fn discSheetForImage(bytes: []const u8) ?[]const u8 {
         // Raw 2352-byte sectors carry the signature after the 16-byte header.
         if (bytes.len >= 30 and std.mem.eql(u8, bytes[16..30], "SEGADISCSYSTEM")) {

@@ -133,6 +133,7 @@ fn initWasmEmulator(alloc: std.mem.Allocator, raw_bytes: []const u8, system_hint
         2 => .gg,
         3 => .sg1000,
         4 => .segacd,
+        5 => .s32x,
         else => null,
     };
     const machine = try SystemMachine.initFromRomBytesWithOptions(alloc, raw_bytes, hint, .{ .bios = &wasm_bios.set });
@@ -358,6 +359,7 @@ export fn sandopolis_system_type(emu: *const WasmEmulator) u32 {
         .gg => 2,
         .sg1000 => 3,
         .segacd => 4,
+        .s32x => 5,
     };
 }
 

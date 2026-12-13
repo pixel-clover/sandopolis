@@ -252,6 +252,7 @@ pub fn renderScanline(self: *Vdp, line: u16) void {
     if (!self.isDisplayEnabled() and reg_change_count == 0) {
         const line_start = @as(usize, line) * Vdp.framebuffer_width;
         const backdrop = getPaletteColor(self, self.regs[7] & 0x3F);
+        @memset(&self.last_line_is_backdrop, true);
         for (0..Vdp.framebuffer_width) |x| {
             self.framebuffer[line_start + x] = backdrop;
         }
@@ -387,6 +388,7 @@ pub fn renderScanline(self: *Vdp, line: u16) void {
             const seg_backdrop_idx = self.regs[7] & 0x3F;
             const seg_sh = self.isShadowHighlightEnabled();
             const pal_idx = pixel_buf[x];
+            self.last_line_is_backdrop[x] = !display_on or (pal_idx == 0);
             if (!display_on) {
                 self.framebuffer[line_start + x] = getPaletteColor(self, seg_backdrop_idx);
             } else if (seg_sh) {
@@ -422,6 +424,7 @@ pub fn renderScanline(self: *Vdp, line: u16) void {
             const final_backdrop = getPaletteColor(self, self.regs[7] & 0x3F);
             for (@as(usize, fill_start)..Vdp.framebuffer_width) |x| {
                 self.framebuffer[line_start + x] = final_backdrop;
+                self.last_line_is_backdrop[x] = true;
             }
         }
     }
@@ -431,6 +434,7 @@ pub fn renderScanline(self: *Vdp, line: u16) void {
         const clip_width = @min(@as(usize, 8), @as(usize, screen_w));
         for (0..clip_width) |x| {
             self.framebuffer[line_start + x] = clipped_backdrop;
+            self.last_line_is_backdrop[x] = true;
         }
     }
 

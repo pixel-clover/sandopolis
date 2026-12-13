@@ -10,6 +10,8 @@ const scheduler = @import("scheduler/frame_scheduler.zig");
 const Vdp = @import("video/vdp.zig").Vdp;
 const ScdBoard = @import("scd/board.zig").ScdBoard;
 const Disc = @import("scd/cdrom/reader.zig").Disc;
+const S32xBoard = @import("s32x/board.zig").S32xBoard;
+const S32xBiosSet = @import("s32x/bios.zig").BiosSet;
 
 pub const Machine = struct {
     pub const CoreFrameCounters = perf_profile.CoreFrameCounters;
@@ -260,6 +262,26 @@ pub const Machine = struct {
         pub fn m68kSoundWriteTraceDroppedCount(self: *const TestingConstView) u32 {
             return self.machine.bus.m68kSoundWriteTraceDroppedCount();
         }
+
+        pub fn s32xAdapterEnabled(self: *const TestingConstView) bool {
+            const b = self.machine.s32x orelse return false;
+            return b.regs.adapter_enabled;
+        }
+
+        pub fn s32xMasterPc(self: *const TestingConstView) u32 {
+            const b = self.machine.s32x orelse return 0;
+            return b.master.pc;
+        }
+
+        pub fn s32xSlavePc(self: *const TestingConstView) u32 {
+            const b = self.machine.s32x orelse return 0;
+            return b.slave.pc;
+        }
+
+        pub fn s32xFrameSwapCount(self: *const TestingConstView) u32 {
+            const b = self.machine.s32x orelse return 0;
+            return b.vdp.frame_swap_count;
+        }
     };
 
     bus: Bus,
@@ -270,6 +292,8 @@ pub const Machine = struct {
     /// cartridge slot). Heap-allocated so its address is stable while the
     /// machine itself moves.
     scd: ?*ScdBoard = null,
+    /// Sega 32X adapter board when a 32X cartridge is attached.
+    s32x: ?*S32xBoard = null,
 
     pub fn init(allocator: std.mem.Allocator, rom_path: ?[]const u8) !Machine {
         return .{
@@ -301,6 +325,24 @@ pub const Machine = struct {
         return self.scd != null;
     }
 
+    pub fn initS32x(allocator: std.mem.Allocator, rom_bytes: []const u8, bios: S32xBiosSet) !Machine {
+        var machine: Machine = undefined;
+        try machine.initS32xInto(allocator, rom_bytes, bios);
+        return machine;
+    }
+
+    pub fn initS32xInto(machine: *Machine, allocator: std.mem.Allocator, rom_bytes: []const u8, bios: S32xBiosSet) !void {
+        try machine.initRomInto(allocator, rom_bytes);
+        errdefer machine.deinit(allocator);
+        const board = try S32xBoard.create(allocator, bios, machine.bus.cartridge.rom, machine.bus.vdp.pal_mode);
+        machine.s32x = board;
+        machine.rebindRuntimePointers();
+    }
+
+    pub fn isS32x(self: *const Machine) bool {
+        return self.s32x != null;
+    }
+
     pub fn initFromRomBytes(allocator: std.mem.Allocator, rom_bytes: []const u8) !Machine {
         var machine: Machine = undefined;
         try machine.initRomInto(allocator, rom_bytes);
@@ -320,6 +362,8 @@ pub const Machine = struct {
     pub fn deinit(self: *Machine, allocator: std.mem.Allocator) void {
         if (self.scd) |board| board.destroy();
         self.scd = null;
+        if (self.s32x) |board| board.destroy();
+        self.s32x = null;
         self.bus.deinit(allocator);
     }
 
@@ -333,6 +377,7 @@ pub const Machine = struct {
             .pending_frame_phase = self.pending_frame_phase,
         };
         if (self.scd) |board| machine.scd = try board.clone();
+        if (self.s32x) |board| machine.s32x = try board.clone();
         machine.rebindRuntimePointers();
         return machine;
     }
@@ -378,6 +423,9 @@ pub const Machine = struct {
         if (self.scd) |board| {
             board.bind();
             board.setBios(self.bus.cartridge.rom);
+            self.bus.expansion = board.device();
+        } else if (self.s32x) |board| {
+            board.setRom(self.bus.cartridge.rom);
             self.bus.expansion = board.device();
         } else {
             self.bus.expansion = null;
@@ -457,6 +505,9 @@ pub const Machine = struct {
         counters: ?*CoreFrameCounters,
     ) void {
         const entering_vblank = self.bus.vdp.setScanlineState(line, visible_lines, total_lines);
+        if (line == 0) {
+            if (self.s32x) |board| board.notifyVBlankEnd();
+        }
         if (!entering_vblank) {
             // The Z80 /INT line is held from VInt until the start of the
             // next line (gpgx semantics), independent of the 68K's
@@ -539,10 +590,19 @@ pub const Machine = struct {
             );
         }
         self.bus.vdp.setHBlank(false);
+        if (self.s32x) |board| board.notifyHBlankEnd();
 
         if (render_visible and line < visible_lines) {
             if (counters) |active_counters| active_counters.render_scanlines += 1;
             self.bus.vdp.renderScanline(line);
+            if (self.s32x) |board| {
+                board.compositeScanline(
+                    line,
+                    self.bus.vdp.scanlinePixelsMut(line),
+                    &self.bus.vdp.last_line_is_backdrop,
+                    self.bus.vdp.screenWidth(),
+                );
+            }
         }
     }
 
@@ -558,11 +618,13 @@ pub const Machine = struct {
     ) void {
         if (hblank_start_master_cycles == event_master_cycles) {
             self.bus.vdp.setHBlank(true);
+            if (self.s32x) |board| board.notifyHBlankStart(line, visible_lines);
         }
         if (hint_master_cycles == event_master_cycles and self.bus.vdp.consumeHintForLine(line, visible_lines)) {
             self.cpu.requestInterrupt(4);
         }
         if (entering_vblank and vint_master_cycles == event_master_cycles) {
+            if (self.s32x) |board| board.notifyVBlankStart();
             if (self.bus.vdp.isVBlankInterruptEnabled()) {
                 self.cpu.requestInterrupt(6);
             }
@@ -675,6 +737,7 @@ pub const Machine = struct {
     pub fn setPalMode(self: *Machine, pal_mode: bool) void {
         self.bus.vdp.pal_mode = pal_mode;
         if (self.scd) |board| board.setPalMode(pal_mode);
+        if (self.s32x) |board| board.setPalMode(pal_mode);
         if (self.pending_frame_phase == .hard_reset) {
             self.bus.vdp.applyPowerOnResetTiming();
         }
@@ -696,6 +759,9 @@ pub const Machine = struct {
         if (self.scd) |board| {
             // Let the sub-board catch up to the window end so its streams
             // cover the same span as the FM/PSG events.
+            board.flush();
+            pending.expansion = board.takeExpansionAudio();
+        } else if (self.s32x) |board| {
             board.flush();
             pending.expansion = board.takeExpansionAudio();
         }

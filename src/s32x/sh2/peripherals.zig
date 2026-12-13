@@ -101,6 +101,10 @@ pub const Divu = struct {
     }
 
     pub fn write16(self: *Divu, offset: u32, value: u16) void {
+        if ((offset & 0x1C) == 0x08) {
+            self.write32(0x08, value);
+            return;
+        }
         if ((offset & 0x1C) == 0x0C) {
             self.vcrdiv = value;
             return;

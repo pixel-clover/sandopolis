@@ -11,6 +11,7 @@ const genesis_state_file = @import("state_file.zig");
 const sms_state_file = @import("sms/state_file.zig");
 const scd_state_file = @import("scd/state_file.zig");
 const scd_bios = @import("scd/bios.zig");
+const s32x_bios = @import("s32x/bios.zig");
 const Disc = @import("scd/cdrom/reader.zig").Disc;
 const scd_board = @import("scd/board.zig");
 const PendingAudioFrames = @import("audio/timing.zig").PendingAudioFrames;
@@ -48,14 +49,17 @@ pub const SystemMachine = union(enum) {
     pub const SystemType = system_detect.SystemType;
     pub const BiosSet = scd_bios.BiosSet;
     pub const BiosRegion = scd_bios.BiosRegion;
+    pub const S32xBiosSet = s32x_bios.BiosSet;
 
-    /// Options that only matter for systems needing firmware (Sega CD).
+    /// Options that only matter for systems needing firmware (Sega CD / 32X).
     /// Cartridge systems ignore them.
     pub const InitOptions = struct {
-        /// BIOS images by region; borrowed for the machine's lifetime.
+        /// Sega CD BIOS images by region; borrowed for the machine's lifetime.
         bios: ?*const BiosSet = null,
         /// Force a BIOS region instead of following the disc header.
         preferred_bios_region: ?BiosRegion = null,
+        /// Sega 32X BIOS images (G/M/S); borrowed during init (copied into board).
+        s32x_bios: ?*const S32xBiosSet = null,
     };
 
     pub const RomMetadata = Machine.RomMetadata;
@@ -123,9 +127,15 @@ pub const SystemMachine = union(enum) {
                 // return below; SmsMachine.runFrame binds lazily.
                 return .{ .sms = sms };
             }
-            // Genesis: init from extracted ROM bytes (handles ZIP transparently)
+            // Genesis or 32X: init from extracted ROM bytes (handles ZIP transparently)
             // and set source path for SRAM resolution.
-            var genesis = try Machine.initFromRomBytes(allocator, rom_data);
+            var genesis: Machine = undefined;
+            if (sys == .s32x) {
+                const s32x_bios_set = options.s32x_bios orelse return error.BiosMissing;
+                try genesis.initS32xInto(allocator, rom_data, s32x_bios_set.*);
+            } else {
+                genesis = try Machine.initFromRomBytes(allocator, rom_data);
+            }
             errdefer genesis.deinit(allocator);
             const metadata = genesis.romMetadata();
             const timing = rom_metadata.resolveTimingMode(metadata, .auto);
@@ -187,6 +197,16 @@ pub const SystemMachine = union(enum) {
             .segacd => {
                 const disc = try Disc.fromMemory(allocator, discSheetForImage(rom_bytes), &.{rom_bytes});
                 return initSegaCdFromDisc(allocator, disc, options);
+            },
+            .s32x => {
+                const s32x_bios_set = options.s32x_bios orelse return error.BiosMissing;
+                var genesis = try Machine.initS32x(allocator, rom_bytes, s32x_bios_set.*);
+                const metadata = genesis.romMetadata();
+                const timing = rom_metadata.resolveTimingMode(metadata, .auto);
+                const reg = rom_metadata.resolveConsoleRegion(metadata);
+                genesis.setPalMode(timing.pal_mode);
+                genesis.setConsoleIsOverseas(reg.overseas);
+                return .{ .genesis = genesis };
             },
         }
     }
@@ -262,7 +282,7 @@ pub const SystemMachine = union(enum) {
 
     pub fn systemType(self: *const SystemMachine) SystemType {
         return switch (self.*) {
-            .genesis => |*g| if (g.isSegaCd()) .segacd else .genesis,
+            .genesis => |*g| if (g.isS32x()) .s32x else if (g.isSegaCd()) .segacd else .genesis,
             .sms => |*s| if (s.is_game_gear) .gg else if (s.is_sg1000) .sg1000 else .sms,
         };
     }

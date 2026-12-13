@@ -392,6 +392,10 @@ pub const Sh2 = struct {
             0xFFFF_FE04 => self.sci.ssr,
             0xFFFF_FE05 => self.sci.rdr,
             0xFFFF_FE10...0xFFFF_FE19 => self.frt.read8(addr),
+            0xFFFF_FE60...0xFFFF_FE69, 0xFFFF_FEE0...0xFFFF_FEE5 => {
+                const word = self.readInternal16(addr & ~@as(u32, 1));
+                return if ((addr & 1) == 0) @truncate(word >> 8) else @truncate(word);
+            },
             0xFFFF_FE71 => self.dmac.ch[0].drcr,
             0xFFFF_FE72 => self.dmac.ch[1].drcr,
             0xFFFF_FE80...0xFFFF_FE83 => self.wdt.read8(addr),
@@ -458,6 +462,16 @@ pub const Sh2 = struct {
             0xFFFF_FE03 => self.sci.tdr = value,
             0xFFFF_FE04 => self.sci.ssr = (self.sci.ssr & value & 0xC4) | (value & 0x06),
             0xFFFF_FE10...0xFFFF_FE19 => self.frt.write8(addr, value),
+            0xFFFF_FE60...0xFFFF_FE69, 0xFFFF_FEE0...0xFFFF_FEE5 => {
+                const aligned = addr & ~@as(u32, 1);
+                var word = self.readInternal16(aligned);
+                if ((addr & 1) == 0) {
+                    word = (word & 0x00FF) | (@as(u16, value) << 8);
+                } else {
+                    word = (word & 0xFF00) | value;
+                }
+                self.writeInternal16(aligned, word);
+            },
             0xFFFF_FE71 => self.dmac.ch[0].drcr = value,
             0xFFFF_FE72 => self.dmac.ch[1].drcr = value,
             0xFFFF_FE91 => self.sbycr = value,
@@ -465,6 +479,13 @@ pub const Sh2 = struct {
                 if (self.cache.ccr.write(value)) {
                     self.cache.purge();
                 }
+            },
+            0xFFFF_FF80...0xFFFF_FFB3 => {
+                const aligned = addr & ~@as(u32, 3);
+                const shift: u5 = @intCast((3 - (addr & 3)) * 8);
+                const mask: u32 = ~(@as(u32, 0xFF) << shift);
+                const merged = (self.readInternal32(aligned) & mask) | (@as(u32, value) << shift);
+                self.writeInternal32(aligned, merged);
             },
             else => {},
         }
@@ -479,6 +500,11 @@ pub const Sh2 = struct {
             0xFFFF_FE66 => self.intc.vcrc = value,
             0xFFFF_FE68 => self.intc.vcrd = value,
             0xFFFF_FE80, 0xFFFF_FE82 => self.wdt.write16(aligned, value),
+            0xFFFF_FE92 => {
+                if (self.cache.ccr.write(@truncate(value))) {
+                    self.cache.purge();
+                }
+            },
             0xFFFF_FEE0 => self.intc.icr = value,
             0xFFFF_FEE2 => self.intc.ipra = value,
             0xFFFF_FEE4 => self.intc.vcrwdt = value,
@@ -486,6 +512,15 @@ pub const Sh2 = struct {
             0xFFFF_FF48 => self.ubc.bbra = value,
             0xFFFF_FF68 => self.ubc.bbrb = value,
             0xFFFF_FF78 => self.ubc.brcr = value,
+            0xFFFF_FF40...0xFFFF_FF46, 0xFFFF_FF60...0xFFFF_FF66, 0xFFFF_FF70...0xFFFF_FF76, 0xFFFF_FF80...0xFFFF_FFB2, 0xFFFF_FFE0...0xFFFF_FFFA => {
+                const laddr = aligned & ~@as(u32, 3);
+                const cur = self.readInternal32(laddr);
+                const merged = if ((aligned & 2) == 0)
+                    (cur & 0x0000_FFFF) | (@as(u32, value) << 16)
+                else
+                    (cur & 0xFFFF_0000) | @as(u32, value);
+                self.writeInternal32(laddr, merged);
+            },
             else => {},
         }
     }

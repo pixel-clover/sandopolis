@@ -9,6 +9,8 @@ pub const ExpansionAudio = struct {
     pcm: []const [2]i16 = &.{},
     /// CD-DA at 44.1 kHz, already faded.
     cdda: []const [2]i16 = &.{},
+    /// 32X PWM output resampled to 44.1 kHz.
+    pwm: []const [2]i16 = &.{},
 };
 
 pub const PendingAudioFrames = struct {

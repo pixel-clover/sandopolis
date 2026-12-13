@@ -1042,3 +1042,36 @@ test "sh2 end-to-end with divu, dmac, frt, and 2-way scratchpad" {
     _ = cpu.step(&bus);
     try t.expectEqual(@as(u32, 0xCAFE_BABE), cpu.cache.readDataArray32(0xC000_0000));
 }
+
+test "sh2 internal io 8-bit intc, 16-bit ccr, ubc, dmac, and dvcr writes" {
+    const t = std.testing;
+    var bus = TestBus{};
+    bus.setupReset(0x0100, 0x8000);
+    var cpu = Sh2{};
+    cpu.reset(&bus);
+
+    // 8-bit INTC R/W.
+    cpu.writeInternal8(0xFFFF_FE62, 0x12);
+    cpu.writeInternal8(0xFFFF_FE63, 0x34);
+    try t.expectEqual(@as(u8, 0x12), cpu.readInternal8(0xFFFF_FE62));
+    try t.expectEqual(@as(u8, 0x34), cpu.readInternal8(0xFFFF_FE63));
+    try t.expectEqual(@as(u16, 0x1234), cpu.readInternal16(0xFFFF_FE62));
+
+    // 16-bit CCR write.
+    cpu.writeInternal16(0xFFFF_FE92, 0x0009);
+    try t.expectEqual(@as(u8, 0x09), cpu.readInternal8(0xFFFF_FE92));
+
+    // 16-bit UBC high/low write.
+    cpu.writeInternal16(0xFFFF_FF40, 0xABCD);
+    cpu.writeInternal16(0xFFFF_FF42, 0x1234);
+    try t.expectEqual(@as(u32, 0xABCD_1234), cpu.readInternal32(0xFFFF_FF40));
+
+    // 16-bit DMAC write.
+    cpu.writeInternal16(0xFFFF_FF80, 0x0200);
+    cpu.writeInternal16(0xFFFF_FF82, 0x0040);
+    try t.expectEqual(@as(u32, 0x0200_0040), cpu.readInternal32(0xFFFF_FF80));
+
+    // 16-bit DVCR write at 0xFFFFFF08.
+    cpu.writeInternal16(0xFFFF_FF08, 0x0002);
+    try t.expectEqual(@as(u32, 0x0002), cpu.readInternal32(0xFFFF_FF08));
+}
