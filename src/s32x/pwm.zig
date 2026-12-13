@@ -8,15 +8,15 @@ pub const max_pwm_frames: u32 = 2048;
 
 pub const PwmFifo = struct {
     items: [3]u16 = @splat(0),
-    head: usize = 0,
-    len: usize = 0,
+    head: u8 = 0,
+    len: u8 = 0,
 
     pub fn push(self: *PwmFifo, value: u16) void {
         if (self.len == 3) {
             self.head = (self.head + 1) % 3;
             self.len = 2;
         }
-        const tail = (self.head + self.len) % 3;
+        const tail: usize = (@as(usize, self.head) + @as(usize, self.len)) % 3;
         self.items[tail] = value;
         self.len += 1;
     }

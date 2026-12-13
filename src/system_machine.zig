@@ -10,6 +10,7 @@ const sms_clock = @import("sms/clock.zig");
 const genesis_state_file = @import("state_file.zig");
 const sms_state_file = @import("sms/state_file.zig");
 const scd_state_file = @import("scd/state_file.zig");
+const s32x_state_file = @import("s32x/state_file.zig");
 const scd_bios = @import("scd/bios.zig");
 const s32x_bios = @import("s32x/bios.zig");
 const Disc = @import("scd/cdrom/reader.zig").Disc;
@@ -22,12 +23,13 @@ const Io = @import("input/io.zig").Io;
 const InputBindings = @import("input/mapping.zig");
 
 /// System family a save-state buffer belongs to, derived from its magic.
-pub const StateSystem = enum { genesis, sms, segacd };
+pub const StateSystem = enum { genesis, sms, segacd, s32x };
 
 const StateFormat = struct { magic: [8]u8, system: StateSystem };
 const state_formats = [_]StateFormat{
     .{ .magic = sms_state_file.magic, .system = .sms },
     .{ .magic = scd_state_file.magic, .system = .segacd },
+    .{ .magic = s32x_state_file.magic, .system = .s32x },
     .{ .magic = genesis_state_file.magic, .system = .genesis },
 };
 
@@ -623,9 +625,14 @@ pub const SystemMachine = union(enum) {
     /// dispatch without the caller tracking the variant.
     pub fn saveStateToBuffer(self: *const SystemMachine, allocator: std.mem.Allocator) ![]u8 {
         return switch (self.*) {
-            // The Sega CD container format lands with the sub-board state;
-            // a plain Genesis state would silently drop the disc system.
-            .genesis => |*g| if (g.isSegaCd()) scd_state_file.saveToBuffer(allocator, g) else genesis_state_file.saveToBuffer(allocator, g),
+            // The Sega CD and 32X container formats carry their sub-board state;
+            // a plain Genesis state would silently drop the expansion hardware.
+            .genesis => |*g| if (g.isS32x())
+                s32x_state_file.saveToBuffer(allocator, g)
+            else if (g.isSegaCd())
+                scd_state_file.saveToBuffer(allocator, g)
+            else
+                genesis_state_file.saveToBuffer(allocator, g),
             .sms => |*s| sms_state_file.saveToBuffer(allocator, s),
         };
     }
@@ -645,6 +652,18 @@ pub const SystemMachine = union(enum) {
             try scd_state_file.loadInto(next, allocator, data);
             errdefer next.deinit(allocator);
             if (self.* == .genesis and self.genesis.isSegaCd()) adoptStableScdBoard(&self.genesis, next);
+            self.deinit(allocator);
+            self.* = .{ .genesis = undefined };
+            @memcpy(std.mem.asBytes(&self.genesis), std.mem.asBytes(next));
+            self.rebindRuntimePointers();
+            return;
+        }
+        if (target == .s32x) {
+            const next = try allocator.create(Machine);
+            defer allocator.destroy(next);
+            try s32x_state_file.loadInto(next, allocator, data);
+            errdefer next.deinit(allocator);
+            if (self.* == .genesis) adoptStableSaveRam(&self.genesis, next);
             self.deinit(allocator);
             self.* = .{ .genesis = undefined };
             @memcpy(std.mem.asBytes(&self.genesis), std.mem.asBytes(next));
@@ -739,7 +758,7 @@ pub const SystemMachine = union(enum) {
         const target = classifyStateBuffer(data) orelse return false;
         return switch (self.*) {
             .sms => target == .sms,
-            .genesis => |*g| if (g.isSegaCd()) target == .segacd else target == .genesis,
+            .genesis => |*g| if (g.isS32x()) target == .s32x else if (g.isSegaCd()) target == .segacd else target == .genesis,
         };
     }
 
@@ -1117,6 +1136,10 @@ test "classifyStateBuffer maps every known magic and rejects junk" {
     var scd_hdr: [16]u8 = @splat(0);
     @memcpy(scd_hdr[0..8], &scd_state_file.magic);
     try t.expectEqual(StateSystem.segacd, classifyStateBuffer(&scd_hdr).?);
+
+    var s32x_hdr: [16]u8 = @splat(0);
+    @memcpy(s32x_hdr[0..8], &s32x_state_file.magic);
+    try t.expectEqual(StateSystem.s32x, classifyStateBuffer(&s32x_hdr).?);
 
     try t.expect(classifyStateBuffer("junk") == null);
     try t.expect(classifyStateBuffer("SNDSXXXX........") == null);

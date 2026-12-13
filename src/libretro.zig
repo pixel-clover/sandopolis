@@ -5,6 +5,7 @@ const Io = @import("input/io.zig").Io;
 const AudioOutput = @import("audio/output.zig").AudioOutput;
 const SystemMachine = @import("system_machine.zig").SystemMachine;
 const system_detect = @import("system.zig");
+const s32x_bios_mod = @import("s32x/bios.zig");
 const platform = @import("platform.zig");
 
 const RETRO_API_VERSION: c_uint = 1;
@@ -85,6 +86,9 @@ const CoreState = struct {
     /// Sega CD BIOS images read from the frontend's system directory.
     bios_images: [3]?[]u8 = .{ null, null, null },
     bios_set: SystemMachine.BiosSet = .{},
+    /// Sega 32X BIOS images read from the frontend's system directory.
+    s32x_bios: ?s32x_bios_mod.OwnedBiosSet = null,
+    s32x_bios_set: ?SystemMachine.S32xBiosSet = null,
 
     fn loadBios(self: *CoreState) void {
         const env = environment_cb orelse return;
@@ -104,6 +108,13 @@ const CoreState = struct {
             self.bios_images[i] = bytes;
         }
         self.bios_set = .{ .us = self.bios_images[0], .eu = self.bios_images[1], .jp = self.bios_images[2] };
+
+        if (self.s32x_bios == null) {
+            if (s32x_bios_mod.loadFromDirectory(allocator, dir)) |owned| {
+                self.s32x_bios = owned;
+                self.s32x_bios_set = self.s32x_bios.?.asSet();
+            } else |_| {}
+        }
     }
 
     fn freeBios(self: *CoreState) void {
@@ -112,6 +123,11 @@ const CoreState = struct {
             img.* = null;
         }
         self.bios_set = .{};
+        if (self.s32x_bios) |*owned| {
+            owned.deinit(allocator);
+            self.s32x_bios = null;
+        }
+        self.s32x_bios_set = null;
     }
 };
 
@@ -162,7 +178,7 @@ export fn retro_get_system_info(info: *RetroSystemInfo) callconv(.c) void {
     info.* = .{
         .library_name = "Sandopolis",
         .library_version = std.fmt.comptimePrint("{s}", .{build_options.version}),
-        .valid_extensions = "bin|md|smd|gen|sms|gg|sg|cue|iso|chd",
+        .valid_extensions = "bin|md|smd|gen|32x|sms|gg|sg|cue|iso|chd",
         .need_fullpath = false,
         .block_extract = false,
     };
@@ -360,7 +376,7 @@ export fn retro_load_game(game: ?*const RetroGameInfo) callconv(.c) bool {
 }
 
 fn loadContent(state: *CoreState, info: *const RetroGameInfo, hint: ?system_detect.SystemType, detected: ?system_detect.SystemType) !void {
-    if (detected == .segacd) {
+    if (detected == .segacd or detected == .s32x) {
         state.loadBios();
         if (hint == .segacd) {
             const path = std.mem.span(info.path.?);
@@ -376,7 +392,10 @@ fn loadContent(state: *CoreState, info: *const RetroGameInfo, hint: ?system_dete
 
 // Keep the cartridge initializer's large return value off the disc-loading call stack.
 noinline fn loadBytes(state: *CoreState, data: []const u8, hint: ?system_detect.SystemType) !void {
-    state.machine = try SystemMachine.initFromRomBytesWithOptions(allocator, data, hint, .{ .bios = &state.bios_set });
+    state.machine = try SystemMachine.initFromRomBytesWithOptions(allocator, data, hint, .{
+        .bios = &state.bios_set,
+        .s32x_bios = if (state.s32x_bios_set) |*s| s else null,
+    });
 }
 
 export fn retro_load_game_special(_: c_uint, _: ?*const RetroGameInfo, _: usize) callconv(.c) bool {

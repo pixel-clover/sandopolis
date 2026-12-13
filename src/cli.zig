@@ -73,7 +73,7 @@ fn exec(ctx: chilli.CommandContext) !void {
 pub fn createCommand(allocator: std.mem.Allocator) !*chilli.Command {
     var cmd = try chilli.Command.init(allocator, .{
         .name = "sandopolis",
-        .description = "A portable multi-system Sega emulator for Genesis, Sega CD, Master System, Game Gear, and SG-1000",
+        .description = "A portable multi-system Sega emulator for Genesis, Sega CD, 32X, Master System, Game Gear, and SG-1000",
         .exec = exec,
     });
 
@@ -121,7 +121,7 @@ pub fn createCommand(allocator: std.mem.Allocator) !*chilli.Command {
     });
     try cmd.addPositional(.{
         .name = "rom_file",
-        .description = "Path to a ROM file (.bin, .md, .smd, .gen, .sms, .gg, .sg), a .zip archive containing one, or a Sega CD disc image (.cue, .iso, .chd)",
+        .description = "Path to a ROM file (.bin, .md, .smd, .gen, .32x, .sms, .gg, .sg), a .zip archive containing one, or a Sega CD disc image (.cue, .iso, .chd)",
         .default_value = .{ .String = "" },
     });
 

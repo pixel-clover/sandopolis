@@ -209,6 +209,7 @@ async function init() {
     document.getElementById("master-volume").addEventListener("input", onMasterVolumeChange);
     document.getElementById("controller-type").addEventListener("change", onControllerTypeChange);
     document.getElementById("bios-input").addEventListener("change", onBiosSelected);
+    document.getElementById("s32x-bios-input").addEventListener("change", onS32xBiosSelected);
     document.getElementById("aspect-mode").addEventListener("change", onAspectModeChange);
     document.getElementById("scale-mode").addEventListener("change", onScaleModeChange);
     document.getElementById("btn-fullscreen").addEventListener("click", toggleFullscreen);
@@ -1252,6 +1253,74 @@ async function refreshBiosStatus() {
     const loaded = await restoreStoredBios();
     const status = document.getElementById("bios-status");
     if (status) status.textContent = loaded.length ? loaded.join(", ").toUpperCase() : (wasm.instance.exports.sandopolis_has_bios() ? "session only" : "none");
+    await refreshS32xBiosStatus();
+}
+
+const S32X_BIOS_KEY_PREFIX = "__s32x_bios_";
+const S32X_BIOS_SLOTS = ["g", "m", "s"];
+
+function s32xBiosSlotForBytes(bytes) {
+    if (bytes.length === 256) return 0;
+    if (bytes.length === 2048) return 1;
+    if (bytes.length === 1024) return 2;
+    return -1;
+}
+
+async function registerS32xBios(slot, bytes) {
+    const e = wasm.instance.exports;
+    const ptr = e.sandopolis_alloc(bytes.length);
+    if (!ptr) return false;
+    new Uint8Array(e.memory.buffer).set(bytes, ptr);
+    const ok = e.sandopolis_set_32x_bios(slot, ptr, bytes.length);
+    e.sandopolis_free(ptr, bytes.length);
+    return ok;
+}
+
+async function onS32xBiosSelected(ev) {
+    const files = Array.from(ev.target.files);
+    ev.target.value = "";
+    for (const file of files) {
+        const bytes = new Uint8Array(await file.arrayBuffer());
+        const slot = s32xBiosSlotForBytes(bytes);
+        if (slot < 0 || !(await registerS32xBios(slot, bytes))) {
+            setStatus(`Not a Sega 32X BIOS: ${file.name}`);
+            continue;
+        }
+        try {
+            await new Promise((resolve, reject) => {
+                const tx = db.transaction("roms", "readwrite");
+                tx.objectStore("roms").put({name: S32X_BIOS_KEY_PREFIX + S32X_BIOS_SLOTS[slot], bytes, timestamp: 0}, S32X_BIOS_KEY_PREFIX + S32X_BIOS_SLOTS[slot]);
+                tx.oncomplete = () => resolve();
+                tx.onerror = () => reject(tx.error);
+            });
+        } catch (_) {
+            setStatus(`32X BIOS loaded for this session, but could not be saved: ${file.name}`);
+        }
+    }
+    await refreshS32xBiosStatus();
+}
+
+async function restoreStoredS32xBios() {
+    const loaded = [];
+    for (let slot = 0; slot < S32X_BIOS_SLOTS.length; slot++) {
+        try {
+            const entry = await new Promise((resolve, reject) => {
+                const tx = db.transaction("roms", "readonly");
+                const req = tx.objectStore("roms").get(S32X_BIOS_KEY_PREFIX + S32X_BIOS_SLOTS[slot]);
+                req.onsuccess = () => resolve(req.result);
+                req.onerror = () => reject(req.error);
+            });
+            if (entry && await registerS32xBios(slot, entry.bytes)) loaded.push(S32X_BIOS_SLOTS[slot]);
+        } catch (_) {
+        }
+    }
+    return loaded;
+}
+
+async function refreshS32xBiosStatus() {
+    const loaded = await restoreStoredS32xBios();
+    const status = document.getElementById("s32x-bios-status");
+    if (status) status.textContent = loaded.length ? loaded.join(", ").toUpperCase() : (wasm.instance.exports.sandopolis_has_32x_bios() ? "session only" : "none");
 }
 
 async function loadDisc(cueFile, binFile) {
@@ -1355,12 +1424,18 @@ async function loadRom(file) {
         return;
     }
     new Uint8Array(e.memory.buffer).set(romBytes, romPtr);
-    // Detect system from file extension: 0=auto, 1=SMS, 2=GG, 3=SG-1000, 4=Sega CD
+    // Detect system from file extension: 0=auto, 1=SMS, 2=GG, 3=SG-1000, 4=Sega CD, 5=32X
     const name = (file.name || "").toLowerCase();
-    const systemHint = name.endsWith(".sg") || name.endsWith(".sg.zip") ? 3
-        : name.endsWith(".gg") || name.endsWith(".gg.zip") ? 2
-            : name.endsWith(".sms") || name.endsWith(".sms.zip") ? 1
-                : name.endsWith(".iso") ? 4 : 0;
+    const systemHint = name.endsWith(".32x") || name.endsWith(".32x.zip") ? 5
+        : name.endsWith(".sg") || name.endsWith(".sg.zip") ? 3
+            : name.endsWith(".gg") || name.endsWith(".gg.zip") ? 2
+                : name.endsWith(".sms") || name.endsWith(".sms.zip") ? 1
+                    : name.endsWith(".iso") ? 4 : 0;
+    if (systemHint === 5 && !e.sandopolis_has_32x_bios()) {
+        e.sandopolis_free(romPtr, romBytes.length);
+        setStatus("Load all three Sega 32X BIOS files (G, M, S) in Settings first.");
+        return;
+    }
     if (systemHint === 4 && !e.sandopolis_has_bios()) {
         e.sandopolis_free(romPtr, romBytes.length);
         setStatus("Load a Sega CD BIOS in Settings first.");
@@ -1383,7 +1458,7 @@ async function loadRom(file) {
     startAfterLoad();
 }
 
-const SYSTEM_LABELS = ["Genesis", "SMS", "Game Gear", "SG-1000", "Sega CD"];
+const SYSTEM_LABELS = ["Genesis", "SMS", "Game Gear", "SG-1000", "Sega CD", "32X"];
 
 // Shared tail of loadRom/loadDisc: apply settings, resume audio, announce
 // the system, and start the frame loop.

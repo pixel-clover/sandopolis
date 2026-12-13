@@ -713,7 +713,7 @@ const SdlDialogFileFilter = extern struct {
 };
 
 const rom_dialog_filters = [_]SdlDialogFileFilter{
-    .{ .name = "ROM and disc files", .pattern = "bin;md;smd;gen;sms;gg;sg;zip;cue;iso;chd" },
+    .{ .name = "ROM and disc files", .pattern = "bin;md;smd;gen;32x;sms;gg;sg;zip;cue;iso;chd" },
     .{ .name = "All files", .pattern = "*" },
 };
 
@@ -757,8 +757,80 @@ const SegaCdBiosStorage = struct {
 
 var sega_cd_bios: SegaCdBiosStorage = .{};
 
+const S32xBiosStorage = struct {
+    images: [3]?[]u8 = .{ null, null, null },
+    set: ?SystemMachine.S32xBiosSet = null,
+
+    fn load(self: *S32xBiosStorage, allocator: std.mem.Allocator, frontend_config: *const FrontendConfig, config_file_path: []const u8) void {
+        const s32x_bios_mod = @import("s32x/bios.zig");
+        const expected_sizes = [_]usize{ s32x_bios_mod.g_bios_size, s32x_bios_mod.m_bios_size, s32x_bios_mod.s_bios_size };
+        const configured = [_][]const u8{
+            frontend_config.s32x_bios_g.slice(),
+            frontend_config.s32x_bios_m.slice(),
+            frontend_config.s32x_bios_s.slice(),
+        };
+        const default_aliases = [_][3][]const u8{
+            .{ "32X_G_BIOS.BIN", "32x_g_bios.bin", "bios_32x_g.bin" },
+            .{ "32X_M_BIOS.BIN", "32x_m_bios.bin", "bios_32x_m.bin" },
+            .{ "32X_S_BIOS.BIN", "32x_s_bios.bin", "bios_32x_s.bin" },
+        };
+        const slot_labels = [_][]const u8{ "G", "M", "S" };
+        const dir = std.fs.path.dirname(config_file_path) orelse ".";
+
+        for (expected_sizes, configured, default_aliases, slot_labels, 0..) |expected_len, configured_path, aliases, label, i| {
+            var path_buf: [std.fs.max_path_bytes]u8 = undefined;
+            if (configured_path.len != 0) {
+                const bytes = platform.cwd().readFileAlloc(allocator, configured_path, expected_len * 2) catch continue;
+                if (bytes.len != expected_len) {
+                    std.debug.print("Ignoring 32X {s} BIOS {s}: unexpected size {d}\n", .{ label, configured_path, bytes.len });
+                    allocator.free(bytes);
+                    continue;
+                }
+                self.images[i] = bytes;
+                std.debug.print("Sega 32X BIOS ({s}): {s}\n", .{ label, configured_path });
+            } else {
+                for (aliases) |alias| {
+                    const path = std.fmt.bufPrint(&path_buf, "{s}{c}bios{c}{s}", .{ dir, std.fs.path.sep, std.fs.path.sep, alias }) catch continue;
+                    const bytes = platform.cwd().readFileAlloc(allocator, path, expected_len * 2) catch continue;
+                    if (bytes.len != expected_len) {
+                        allocator.free(bytes);
+                        continue;
+                    }
+                    self.images[i] = bytes;
+                    std.debug.print("Sega 32X BIOS ({s}): {s}\n", .{ label, path });
+                    break;
+                }
+            }
+        }
+        if (self.images[0] != null and self.images[1] != null and self.images[2] != null) {
+            self.set = .{
+                .g_bios = self.images[0].?,
+                .m_bios = self.images[1].?,
+                .s_bios = self.images[2].?,
+            };
+        }
+    }
+
+    fn asSetPtr(self: *const S32xBiosStorage) ?*const SystemMachine.S32xBiosSet {
+        return if (self.set) |*s| s else null;
+    }
+
+    fn deinit(self: *S32xBiosStorage, allocator: std.mem.Allocator) void {
+        for (&self.images) |*img| {
+            if (img.*) |bytes| allocator.free(bytes);
+            img.* = null;
+        }
+        self.set = null;
+    }
+};
+
+var s32x_bios: S32xBiosStorage = .{};
+
 fn desktopMachineInitOptions() SystemMachine.InitOptions {
-    return .{ .bios = &sega_cd_bios.set };
+    return .{
+        .bios = &sega_cd_bios.set,
+        .s32x_bios = s32x_bios.asSetPtr(),
+    };
 }
 
 const CliConfig = cli_module.Config;
@@ -1650,9 +1722,9 @@ fn loadRomIntoMachine(
     notifications: FrontendNotifications,
 ) !void {
     try machine.flushPersistentStorage();
-    var next_machine = SystemMachine.initWithOptions(allocator, rom_path, .{ .bios = &sega_cd_bios.set }) catch |err| {
+    var next_machine = SystemMachine.initWithOptions(allocator, rom_path, desktopMachineInitOptions()) catch |err| {
         if (err == error.BiosMissing) {
-            notifyFrontend(notifications, .failure, "SEGA CD BIOS MISSING: SET segacd.bios_us IN CONFIG", .{});
+            notifyFrontend(notifications, .failure, "BIOS MISSING: CHECK bios/ OR CONFIG FILE", .{});
         }
         return err;
     };
@@ -2885,6 +2957,8 @@ pub fn main(init: std.process.Init) !void {
     std.debug.print("Config: {s}\n", .{config_file_path});
     sega_cd_bios.load(allocator, &frontend_config, config_file_path);
     defer sega_cd_bios.deinit(allocator);
+    s32x_bios.load(allocator, &frontend_config, config_file_path);
+    defer s32x_bios.deinit(allocator);
 
     platform.cwd().access(config_file_path, .{}) catch |err| switch (err) {
         error.FileNotFound => {

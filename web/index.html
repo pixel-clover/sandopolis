@@ -1135,7 +1135,7 @@
 
 <div id="drop-zone">
     <label for="rom-input">Drop a ROM or disc image here or <u>click to browse</u></label>
-    <input accept=".bin,.md,.smd,.gen,.sms,.gg,.sg,.zip,.cue,.iso,.chd" id="rom-input" multiple type="file">
+    <input accept=".bin,.md,.smd,.gen,.32x,.sms,.gg,.sg,.zip,.cue,.iso,.chd" id="rom-input" multiple type="file">
     <select id="recent-roms" style="display:none">
         <option value="">Recent ROMs...</option>
     </select>
@@ -1217,6 +1217,11 @@
             <input accept=".bin" id="bios-input" multiple title="Load Sega CD BIOS images (bios_CD_U.bin, bios_CD_E.bin, bios_CD_J.bin); kept in this browser" type="file">
             <span id="bios-status" title="Loaded Sega CD BIOS regions">none</span>
         </span>
+        <label for="s32x-bios-input">Sega 32X BIOS</label>
+        <span>
+            <input accept=".bin" id="s32x-bios-input" multiple title="Load Sega 32X BIOS images (32X_G_BIOS.BIN, 32X_M_BIOS.BIN, 32X_S_BIOS.BIN); kept in this browser" type="file">
+            <span id="s32x-bios-status" title="Loaded Sega 32X BIOS images">none</span>
+        </span>
     </div>
     <div class="remap-section">
         <h4>KEYBOARD</h4>
@@ -1245,6 +1250,8 @@
                 <h4>SEGA CD</h4>
                 <div class="help-row">Upload BIOS files in Settings; they stay in this browser.</div>
                 <div class="help-row">Select a standalone .chd, an .iso, or a .cue and its .bin together.</div>
+                <h4>SEGA 32X</h4>
+                <div class="help-row">Upload all three 32X BIOS files (G, M, S) in Settings to run .32x ROMs.</div>
             </div>
             <div>
                 <h4>GAMEPAD</h4>

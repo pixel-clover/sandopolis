@@ -145,7 +145,8 @@ This document outlines the features implemented in Sandopolis emulator and the f
 - [x] Sega CD RAM cartridge
 - [x] Read-only CHDv5 Sega CD images with CD audio in the desktop app, CLI, Libretro core, and browser
 - [x] Sega CD validation against real BIOS/disc images (regression tests skip until `roms/bios/` and `roms/cd/` are present)
-- [ ] 32X subsystem support
+- [x] 32X subsystem support: native Zig dual SH-2 cores (with 4 KB cache, DIVU, DMAC, FRT, WDT, INTC), 32X system registers, 256 KB SDRAM, 32X VDP
+  with Genesis priority compositing, PWM audio, `SND32XST` save states, and BIOS plumbing in all three frontends
 - [ ] Sega Pico subsystem support
 - [ ] Cheat code support (Game Genie and Action Replay)
 - [ ] Lock-on cartridge emulation (like Sonic & Knuckles)

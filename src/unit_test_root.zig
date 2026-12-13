@@ -66,6 +66,7 @@ const s32x_vdp = @import("s32x/vdp.zig");
 const s32x_pwm = @import("s32x/pwm.zig");
 const s32x_registers = @import("s32x/registers.zig");
 const s32x_board = @import("s32x/board.zig");
+const s32x_state_file = @import("s32x/state_file.zig");
 
 comptime {
     _ = audio_blip_buf;
@@ -135,4 +136,5 @@ comptime {
     _ = s32x_pwm;
     _ = s32x_registers;
     _ = s32x_board;
+    _ = s32x_state_file;
 }

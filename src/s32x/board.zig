@@ -98,6 +98,70 @@ pub const S32xBoard = struct {
         self.slave.reset(&slave_bus);
     }
 
+    pub const state_version: u16 = 1;
+
+    pub fn writeState(self: *const S32xBoard, writer: anytype, comptime writeValue: anytype) !void {
+        try writer.writeAll(&self.g_bios);
+        try writer.writeAll(&self.m_bios);
+        try writer.writeAll(&self.s_bios);
+        try writer.writeAll(&self.m68k_vectors);
+        try writer.writeAll(&self.sdram);
+        try writeValue(writer, self.master);
+        try writeValue(writer, self.slave);
+        try writeValue(writer, self.regs);
+        try writeValue(writer, self.vdp);
+        try writeValue(writer, self.pwm.timer_interval);
+        try writeValue(writer, self.pwm.dreq1_enabled);
+        try writeValue(writer, self.pwm.r_out);
+        try writeValue(writer, self.pwm.l_out);
+        try writeValue(writer, self.pwm.cycle_register);
+        try writeValue(writer, self.pwm.l_fifo);
+        try writeValue(writer, self.pwm.r_fifo);
+        try writeValue(writer, self.pwm.l_output);
+        try writeValue(writer, self.pwm.r_output);
+        try writeValue(writer, self.pwm.cycle_counter);
+        try writeValue(writer, self.pwm.timer_counter);
+        try writeValue(writer, self.pwm.dreq1);
+        try writeValue(writer, self.pwm.sample_accum);
+        try writeValue(writer, self.sync);
+        try writeValue(writer, self.pal_mode);
+    }
+
+    pub fn readState(self: *S32xBoard, reader: anytype, comptime readInto: anytype) !void {
+        try reader.readSliceAll(&self.g_bios);
+        try reader.readSliceAll(&self.m_bios);
+        try reader.readSliceAll(&self.s_bios);
+        try reader.readSliceAll(&self.m68k_vectors);
+        try reader.readSliceAll(&self.sdram);
+        try readInto(reader, &self.master);
+        try readInto(reader, &self.slave);
+        try readInto(reader, &self.regs);
+        try readInto(reader, &self.vdp);
+        try readInto(reader, &self.pwm.timer_interval);
+        try readInto(reader, &self.pwm.dreq1_enabled);
+        try readInto(reader, &self.pwm.r_out);
+        try readInto(reader, &self.pwm.l_out);
+        try readInto(reader, &self.pwm.cycle_register);
+        try readInto(reader, &self.pwm.l_fifo);
+        try readInto(reader, &self.pwm.r_fifo);
+        try readInto(reader, &self.pwm.l_output);
+        try readInto(reader, &self.pwm.r_output);
+        try readInto(reader, &self.pwm.cycle_counter);
+        try readInto(reader, &self.pwm.timer_counter);
+        try readInto(reader, &self.pwm.dreq1);
+        try readInto(reader, &self.pwm.sample_accum);
+        try readInto(reader, &self.sync);
+        try readInto(reader, &self.pal_mode);
+
+        // Clear transient audio frame buffer and sanitize untrusted FIFO indices.
+        self.pwm.frames = @splat(.{ 0, 0 });
+        self.pwm.frame_count = 0;
+        self.pwm.l_fifo.head %= 3;
+        self.pwm.l_fifo.len = @min(self.pwm.l_fifo.len, 3);
+        self.pwm.r_fifo.head %= 3;
+        self.pwm.r_fifo.len = @min(self.pwm.r_fifo.len, 3);
+    }
+
     pub fn device(self: *S32xBoard) ExpansionDevice {
         return ExpansionDevice.bind(S32xBoard, self);
     }
