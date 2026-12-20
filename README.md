@@ -79,7 +79,7 @@ Then open http://localhost:8085 in your browser.
 
 > [!NOTE]
 > Recently opened ROMs will be cached up to 10 ROMs in your browser, with a total limit of 128 MiB for storage.
-> Larger ROMs (such as the Sega CD games) can't be cached by the browser, so they won't show up in the cached ROM list.
+> Note that Larger ROMs (such as the Sega CD games) aren't cached by the browser, so they won't show up in the cached ROM list.
 
 #### Build Sandopolis from Source
 
