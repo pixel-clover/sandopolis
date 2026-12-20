@@ -182,8 +182,12 @@ async function init() {
 
     document.getElementById("rom-input").addEventListener("change", onFileSelected);
     document.getElementById("recent-roms").addEventListener("change", (ev) => {
-        if (ev.target.value) loadRecentRom(ev.target.value);
-        ev.target.selectedIndex = 0;
+        const select = ev.currentTarget;
+        const name = select.value;
+        select.selectedIndex = 0;
+        if (!name) return;
+        if (document.activeElement === select) canvas.focus({preventScroll: true});
+        loadRecentRom(name);
     });
     document.addEventListener("keydown", onKeyDown);
     document.addEventListener("keyup", onKeyUp);
