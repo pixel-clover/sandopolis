@@ -77,6 +77,10 @@ docker run -d -p 8085:80 --rm ghcr.io/pixel-clover/sandopolis-web:latest
 
 Then open http://localhost:8085 in your browser.
 
+> [!NOTE]
+> Recent ROMs caches up to 10 ROMs in your browser, with a combined limit of 128 MiB.
+> Larger ROMs can still be opened from your files, but they won't be cached by the browser.
+
 #### Build Sandopolis from Source
 
 Alternatively, you can build the emulator from source by following the steps below.

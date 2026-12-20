@@ -1,4 +1,7 @@
-"use strict";
+import {
+    BIOS_KEY_PREFIX, S32X_BIOS_KEY_PREFIX, upgradeRomCache, getRecentRoms,
+    readRecentRom, saveRecentRom, touchRecentRom,
+} from "./rom-cache.js";
 
 let wasm = null;
 let emu = null;
@@ -291,13 +294,21 @@ async function init() {
 
 function openDB() {
     return new Promise((resolve, reject) => {
-        const req = indexedDB.open("sandopolis-saves", 2);
-        req.onupgradeneeded = (ev) => {
+        const req = indexedDB.open("sandopolis-saves", 3);
+        req.onupgradeneeded = () => {
             const db = req.result;
             if (!db.objectStoreNames.contains("states")) db.createObjectStore("states");
             if (!db.objectStoreNames.contains("roms")) db.createObjectStore("roms");
+            upgradeRomCache(req.transaction);
         };
-        req.onsuccess = () => resolve(req.result);
+        req.onsuccess = () => {
+            req.result.onversionchange = () => req.result.close();
+            resolve(req.result);
+        };
+        req.onblocked = () => {
+            req.onsuccess = () => req.result.close();
+            reject(new Error("Close other Sandopolis tabs and reload to upgrade browser storage"));
+        };
         req.onerror = () => reject(req.error);
     });
 }
@@ -320,66 +331,11 @@ function dbGet(key) {
     });
 }
 
-// Recent ROMs (cached in IndexedDB, max 10)
-
-const MAX_RECENT_ROMS = 10;
-
-function isBiosEntry(entry) {
-    const name = String(entry.name);
-    return name.startsWith(BIOS_KEY_PREFIX) || name.startsWith(S32X_BIOS_KEY_PREFIX);
-}
-
-async function saveRecentRom(name, bytes) {
-    if (!db) return;
-    // Each IndexedDB transaction does only synchronous work and is awaited
-    // via tx.oncomplete. Chaining requests across awaits in one transaction
-    // can race the auto-commit and throw TransactionInactiveError.
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction("roms", "readwrite");
-        tx.objectStore("roms").put({name, bytes, timestamp: Date.now()}, name);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-    });
-
-    const allEntries = await new Promise((resolve, reject) => {
-        const tx = db.transaction("roms", "readonly");
-        const req = tx.objectStore("roms").getAll();
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
-    });
-    const romEntries = allEntries.filter((entry) => !isBiosEntry(entry));
-    if (romEntries.length <= MAX_RECENT_ROMS) return;
-    romEntries.sort((a, b) => b.timestamp - a.timestamp);
-    const toDelete = romEntries.slice(MAX_RECENT_ROMS);
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction("roms", "readwrite");
-        const store = tx.objectStore("roms");
-        for (const old of toDelete) store.delete(old.name);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-    });
-}
-
-async function getRecentRoms() {
-    if (!db) return [];
-    try {
-        const tx = db.transaction("roms", "readonly");
-        const store = tx.objectStore("roms");
-        const entries = await new Promise((resolve, reject) => {
-            const req = store.getAll();
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-        });
-        entries.sort((a, b) => b.timestamp - a.timestamp);
-        // BIOS images share the store but are not games.
-        return entries.filter((entry) => !isBiosEntry(entry));
-    } catch (_) {
-        return [];
-    }
-}
-
 async function populateRecentRoms() {
-    const entries = await getRecentRoms();
+    const entries = db ? await getRecentRoms(db).catch((err) => {
+        console.warn("Could not list recent ROMs:", err);
+        return [];
+    }) : [];
     const select = document.getElementById("recent-roms");
     // Clear existing options except the placeholder
     while (select.options.length > 1) select.remove(1);
@@ -398,27 +354,17 @@ async function populateRecentRoms() {
 
 async function loadRecentRom(name) {
     if (!db) return;
-    const entry = await new Promise((resolve, reject) => {
-        const tx = db.transaction("roms", "readonly");
-        const req = tx.objectStore("roms").get(name);
-        req.onsuccess = () => resolve(req.result);
-        req.onerror = () => reject(req.error);
+    const gen = ++loadGeneration;
+    const bytes = await readRecentRom(db, name).catch((err) => {
+        console.warn("Could not read recent ROM:", err);
     });
-    if (!entry) return;
-    // Bump timestamp so this ROM moves to the top of the recents list.
-    // Wrapped in its own awaited transaction so we don't race the auto-commit;
-    // logged on failure but not blocking, since the ROM still loads either way.
-    new Promise((resolve, reject) => {
-        const tx = db.transaction("roms", "readwrite");
-        tx.objectStore("roms").put({...entry, timestamp: Date.now()}, name);
-        tx.oncomplete = () => resolve();
-        tx.onerror = () => reject(tx.error);
-    }).catch((err) => console.warn("Recent ROM timestamp update failed:", err));
-    const blob = new Blob([entry.bytes]);
-    blob.name = entry.name;
-    blob.arrayBuffer = () => Promise.resolve(entry.bytes.buffer.slice(
-        entry.bytes.byteOffset, entry.bytes.byteOffset + entry.bytes.byteLength));
-    await loadRom(blob);
+    if (gen !== loadGeneration) return;
+    if (!bytes) {
+        showToast("Could not reopen cached ROM.");
+        await populateRecentRoms();
+        return;
+    }
+    await loadRom({name}, bytes);
 }
 
 // Settings
@@ -1212,7 +1158,6 @@ function loadFiles(fileList) {
 
 // ---- Sega CD BIOS (kept in IndexedDB alongside recent ROMs) ----
 
-const BIOS_KEY_PREFIX = "__segacd_bios_";
 const BIOS_REGIONS = ["us", "eu", "jp"];
 
 function biosRegionForName(name) {
@@ -1281,7 +1226,6 @@ async function refreshBiosStatus() {
     await refreshS32xBiosStatus();
 }
 
-const S32X_BIOS_KEY_PREFIX = "__s32x_bios_";
 const S32X_BIOS_SLOTS = ["g", "m", "s"];
 
 function s32xBiosSlotForBytes(bytes) {
@@ -1401,7 +1345,7 @@ async function loadDisc(cueFile, binFile) {
     startAfterLoad();
 }
 
-async function loadRom(file) {
+async function loadRom(file, cachedBytes) {
     const gen = ++loadGeneration;
     const e = wasm.instance.exports;
     const name = (file.name || "").toLowerCase();
@@ -1467,9 +1411,8 @@ async function loadRom(file) {
         startAfterLoad();
         return;
     }
-    const buffer = await file.arrayBuffer();
+    const romBytes = cachedBytes ?? new Uint8Array(await file.arrayBuffer());
     if (gen !== loadGeneration) return;
-    const romBytes = new Uint8Array(buffer);
     const romPtr = e.sandopolis_alloc(romBytes.length);
     if (!romPtr) {
         setStatus("Failed to allocate memory.");
@@ -1488,9 +1431,19 @@ async function loadRom(file) {
     }
 
     currentRomName = file.name;
-    saveRecentRom(file.name, romBytes).then(populateRecentRoms).catch(() => {
-    });
     startAfterLoad();
+    if (!db) {
+        showToast("Browser storage is unavailable. ROM was not cached.");
+        return;
+    }
+    const cacheUpdate = cachedBytes ? touchRecentRom(db, file.name) : saveRecentRom(db, file.name, romBytes);
+    cacheUpdate.then(populateRecentRoms).catch((err) => {
+        console.warn("Could not update recent ROMs:", err);
+        if (gen !== loadGeneration || cachedBytes) return;
+        if (err instanceof RangeError) showToast("ROM is too large for the Recent ROMs cache.");
+        else if (err.name === "QuotaExceededError") showToast("Browser storage is full. ROM was not cached.");
+        else showToast("Could not add ROM to Recent ROMs.");
+    });
 }
 
 const SYSTEM_LABELS = ["Genesis", "SMS", "Game Gear", "SG-1000", "Sega CD", "32X"];

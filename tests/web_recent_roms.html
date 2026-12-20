@@ -1,0 +1,88 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Recent ROM cache test</title>
+<pre id="result">Running</pre>
+<script type="module">
+    import {
+        upgradeRomCache, saveRecentRom, getRecentRoms, readRecentRom, touchRecentRom,
+    } from "../web/rom-cache.js";
+
+    const result = document.getElementById("result");
+    const name = "sandopolis-cache-test-" + crypto.randomUUID();
+    const request = (req) => new Promise((resolve, reject) => {
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+    });
+    const check = (ok, message) => {
+        if (!ok) throw new Error(message);
+    };
+    const bios = "__segacd_bios_us";
+    let db;
+    try {
+        const old = indexedDB.open(name, 2);
+        old.onupgradeneeded = () => {
+            const roms = old.result.createObjectStore("roms");
+            roms.put({name: "legacy", bytes: new Uint8Array([42]), timestamp: 0}, "legacy");
+            roms.put({name: bios, bytes: new Uint8Array([99]), timestamp: 0}, bios);
+        };
+        (await request(old)).close();
+        const upgrade = indexedDB.open(name, 3);
+        upgrade.onupgradeneeded = () => upgradeRomCache(upgrade.transaction);
+        db = await request(upgrade);
+
+        const entries = await getRecentRoms(db);
+        check(entries.length === 1 && entries[0].size === 1 && !("bytes" in entries[0]),
+            "Migration should index only ROM metadata");
+        check((await readRecentRom(db, "legacy"))[0] === 42, "Migrated ROM should reopen");
+
+        const mib = 1024 * 1024;
+        await saveRecentRom(db, "large", new Uint8Array(64 * mib));
+        await touchRecentRom(db, "legacy");
+        check((await getRecentRoms(db))[0].name === "legacy", "Reopening should update recency");
+        await saveRecentRom(db, "new", new Uint8Array(64 * mib));
+        check((await getRecentRoms(db)).map((entry) => entry.name).join() === "new,legacy",
+            "The byte budget should evict the least recently played ROM");
+        check(await readRecentRom(db, "large") === undefined, "Eviction should remove the ROM bytes");
+        check((await readRecentRom(db, bios))[0] === 99, "Eviction should preserve BIOS files");
+
+        const tooLarge = new Uint8Array(128 * mib + 1);
+        await saveRecentRom(db, "oversized", tooLarge).then(
+            () => { throw new Error("The cache should reject oversized ROMs"); },
+            (err) => check(err instanceof RangeError, "Oversized ROMs should report the cache limit"),
+        );
+        check((await getRecentRoms(db)).length === 2, "Oversized ROMs should leave the cache intact");
+
+        const put = IDBObjectStore.prototype.put;
+        try {
+            IDBObjectStore.prototype.put = function (value, key) {
+                const req = put.call(this, value, key);
+                if (key === "failed" && this.name === "roms") this.transaction.abort();
+                return req;
+            };
+            let rejected = false;
+            try {
+                await saveRecentRom(db, "failed", new Uint8Array(64 * mib));
+            } catch {
+                rejected = true;
+            }
+            check(rejected, "An aborted write should reject");
+            check((await getRecentRoms(db)).map((entry) => entry.name).join() === "new,legacy",
+                "An aborted write should roll back evictions");
+            check((await readRecentRom(db, "legacy"))[0] === 42,
+                "Aborted evictions should preserve ROM bytes");
+        } finally {
+            IDBObjectStore.prototype.put = put;
+        }
+
+        for (let i = 0; i < 10; i++) {
+            await saveRecentRom(db, `small-${i}`, new Uint8Array([i]));
+        }
+        check((await getRecentRoms(db)).length === 10, "The cache should keep at most ten ROMs");
+        result.textContent = "PASS";
+    } catch (err) {
+        result.textContent = "FAIL " + err.stack;
+    } finally {
+        db?.close();
+        indexedDB.deleteDatabase(name);
+    }
+</script>
