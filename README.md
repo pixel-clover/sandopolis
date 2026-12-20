@@ -78,8 +78,8 @@ docker run -d -p 8085:80 --rm ghcr.io/pixel-clover/sandopolis-web:latest
 Then open http://localhost:8085 in your browser.
 
 > [!NOTE]
-> Recent ROMs caches up to 10 ROMs in your browser, with a combined limit of 128 MiB.
-> Larger ROMs can still be opened from your files, but they won't be cached by the browser.
+> Recently opened ROMs will be cached up to 10 ROMs in your browser, with a total limit of 128 MiB for storage.
+> Larger ROMs (such as the Sega CD games) can't be cached by the browser, so they won't show up in the cached ROM list.
 
 #### Build Sandopolis from Source
 
