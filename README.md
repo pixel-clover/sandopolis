@@ -77,6 +77,10 @@ docker run -d -p 8085:80 --rm ghcr.io/pixel-clover/sandopolis-web:latest
 
 Then open http://localhost:8085 in your browser.
 
+> [!NOTE]
+> Recently opened ROMs will be cached up to 10 ROMs in your browser, with a total limit of 128 MiB for storage.
+> Note that Larger ROMs (such as the Sega CD games) aren't cached by the browser, so they won't show up in the cached ROM list.
+
 #### Build Sandopolis from Source
 
 Alternatively, you can build the emulator from source by following the steps below.
@@ -155,9 +159,9 @@ Flags:
 > - For Sandopolis web, upload the BIOS files through the `Settings` menu. You need to do it only one time normally, and the files will be kept in the
     browser you're using.
 >
-> Sega 32X ROMs (`.32x`) also need the three 32X BIOS files (`32X_G_BIOS.BIN`, `32X_M_BIOS.BIN`, and `32X_S_BIOS.BIN`). Place them in the same `bios`
-> directory (or set `s32x.bios_g`, `s32x.bios_m`, and `s32x.bios_s` in `sandopolis.cfg`), in the Libretro system directory, or upload them in the
-> browser's `Settings` menu.
+> For the Sega 32X emulation also you'll need the 32X BIOS files (`32X_G_BIOS.BIN`, `32X_M_BIOS.BIN`, and `32X_S_BIOS.BIN`).
+> Place them in the same `bios` directory (or set `s32x.bios_g`, `s32x.bios_m`, and `s32x.bios_s` in `sandopolis.cfg`),
+> in the Libretro system directory, or upload them in the browser's `Settings` menu.
 
 ---
 

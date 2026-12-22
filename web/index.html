@@ -1309,7 +1309,7 @@
 </div>
 
 <div id="screen-container">
-    <canvas class="aspect-fit" height="224" id="screen" width="320"></canvas>
+    <canvas aria-label="Game screen" class="aspect-fit" height="224" id="screen" tabindex="-1" width="320"></canvas>
 </div>
 
 <div class="status-bar">
@@ -1418,7 +1418,7 @@
     </div>
 </div>
 
-<div id="toast"></div>
+<div id="toast" role="status"></div>
 
 <div id="help-overlay">
     <div class="help-panel">
@@ -1535,6 +1535,6 @@
 </footer>
 
 <script src="vr.js"></script>
-<script src="sandopolis.js"></script>
+<script type="module" src="sandopolis.js"></script>
 </body>
 </html>
